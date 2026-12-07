@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.3.0
+
+### Added
+- `http_serve_body(port, fn(method, path, body) -> str)`: the handler receives the request body (M4). `http_serve` is unchanged.
+
+### Documentation
+- `BUGS_AND_IMPROVEMENTS.md` has a status table mapping each finding to its fix.
+
 ## v4.2.0
 
 ### Changed

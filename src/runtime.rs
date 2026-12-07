@@ -302,6 +302,14 @@ pub fn qw_http_post(url: &str, body: &str) -> String {
 }
 
 pub fn qw_http_serve<F: Fn(String, String) -> String>(port: i64, handler: F) {
+    qw_http_serve_loop(port, |m, p, _b| handler(m, p));
+}
+
+pub fn qw_http_serve_body<F: Fn(String, String, String) -> String>(port: i64, handler: F) {
+    qw_http_serve_loop(port, handler);
+}
+
+fn qw_http_serve_loop<F: Fn(String, String, String) -> String>(port: i64, handler: F) {
     let addr = format!("127.0.0.1:{}", port);
     let listener = TcpListener::bind(&addr)
         .unwrap_or_else(|e| panic!("QW Runtime Error: Failed to bind {}: {}", addr, e));
@@ -343,7 +351,9 @@ pub fn qw_http_serve<F: Fn(String, String) -> String>(port: i64, handler: F) {
         let mut first_line = req_head.lines().next().unwrap_or("GET / HTTP/1.1").split_whitespace();
         let method = first_line.next().unwrap_or("GET").to_string();
         let path = first_line.next().unwrap_or("/").to_string();
-        let body = handler(method, path);
+        let content = raw[head_end.min(raw.len())..(head_end + content_len).min(raw.len())].to_vec();
+        let req_body = String::from_utf8_lossy(&content).to_string();
+        let body = handler(method, path, req_body);
         let resp = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
             body.len(),

@@ -436,7 +436,7 @@ fn rewrite_expr(expr: &mut Expr, ns: &str) {
                 "input", "len", "num", "int", "str", "push", "pop", "read_file", "write_file",
                 "append_file", "file_exists", "exec", "exec_output", "args", "split", "join",
                 "contains", "replace", "trim", "substr", "chars", "starts_with", "ends_with",
-                "sleep", "http_get", "http_post", "http_serve", "join_task", "map", "filter", "json_parse",
+                "sleep", "http_get", "http_post", "http_serve", "http_serve_body", "join_task", "map", "filter", "json_parse",
                 "json_stringify", "random_int", "random_float", "time_now_ms", "time_now_sec",
                 "env_get", "env_set", "os_list_dir", "os_mkdir", "os_remove", "sqrt", "abs",
                 "floor", "ceil", "sin", "cos", "pow",

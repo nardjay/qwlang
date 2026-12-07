@@ -144,6 +144,7 @@ impl SemanticAnalyzer {
         add_builtin("http_get", vec![QwType::Str], QwType::Str, 1, 1);
         add_builtin("http_post", vec![QwType::Str, QwType::Str], QwType::Str, 2, 2);
         add_builtin("http_serve", vec![QwType::Int, QwType::Unknown], QwType::Void, 2, 2);
+        add_builtin("http_serve_body", vec![QwType::Int, QwType::Unknown], QwType::Void, 2, 2);
         add_builtin("json_parse", vec![QwType::Str], QwType::Dyn, 1, 1);
         add_builtin("json_stringify", vec![QwType::Unknown], QwType::Str, 1, 1);
         add_builtin("random_int", vec![QwType::Int, QwType::Int], QwType::Int, 2, 2);

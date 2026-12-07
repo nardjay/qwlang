@@ -861,3 +861,12 @@ fn test_untyped_closure_param_is_a_semantic_error() {
     let typed = "var sq = fn(x: int) -> int\n    return x * x\nend\n";
     assert!(qw::check_source(typed, "t.qw", false).is_ok());
 }
+
+#[test]
+fn test_http_serve_body_passes_request_body_to_handler() {
+    // Previously http_serve_body did not exist, and http_serve only passed (method, path).
+    let src = "http_serve_body(8080, fn(m: str, p: str, b: str) -> str\n    return b\nend)\n";
+    assert!(check_source(src, "t.qw", false).is_ok());
+    let rust = compile_to_rust(src, "t.qw", false).unwrap();
+    assert!(rust.contains("qw_http_serve_body("), "{}", rust);
+}

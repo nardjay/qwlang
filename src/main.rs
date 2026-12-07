@@ -11,7 +11,7 @@ use qw::lsp::run_lsp;
 use qw::repl::run_repl;
 use qw::{check_source, compile_to_rust, compile_to_rust_os};
 
-const VERSION: &str = "4.2.0";
+const VERSION: &str = "4.3.0";
 
 fn main() {
     let args: Vec<String> = env::args().collect();

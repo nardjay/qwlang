@@ -302,7 +302,8 @@ args|3|args() -> list|Command-line arguments passed to the program.
 sleep|3|sleep(ms)|Pause for the given number of milliseconds.
 http_get|3|http_get(url) -> str|GET a URL. http:// uses the built-in TCP client; https:// needs curl on PATH.
 http_post|3|http_post(url, body) -> str|POST a body to a URL, same transport rules as http_get.
-http_serve|3|http_serve(port, handler)|Serve HTTP on a port and call handler(request) for each request.
+http_serve|3|http_serve(port, handler)|Serve HTTP on a port; handler(method, path) returns the response text.
+http_serve_body|3|http_serve_body(port, handler)|Like http_serve, but handler(method, path, body) also receives the request body.
 json_parse|3|json_parse(text) -> value|Parse JSON text.
 json_stringify|3|json_stringify(value) -> str|Serialize a value as JSON text.
 random_int|3|random_int(low, high) -> int|Random integer in the range.
