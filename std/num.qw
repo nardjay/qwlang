@@ -1,0 +1,65 @@
+# std.num - integer helpers. Use: import std.num  then  num.is_even(4)
+
+fn is_even(n: int) -> bool
+    return n % 2 == 0
+end
+
+fn is_odd(n: int) -> bool
+    return n % 2 != 0
+end
+
+fn abs_int(n: int) -> int
+    if n < 0
+        return 0 - n
+    end
+    return n
+end
+
+fn max2(a: int, b: int) -> int
+    if a > b
+        return a
+    end
+    return b
+end
+
+fn min2(a: int, b: int) -> int
+    if a < b
+        return a
+    end
+    return b
+end
+
+fn clamp(x: int, lo: int, hi: int) -> int
+    if x < lo
+        return lo
+    end
+    if x > hi
+        return hi
+    end
+    return x
+end
+
+fn gcd(a: int, b: int) -> int
+    var x = abs_int(a)
+    var y = abs_int(b)
+    while y != 0
+        var t = y
+        y = x % y
+        x = t
+    end
+    return x
+end
+
+fn is_prime(n: int) -> bool
+    if n < 2
+        return false
+    end
+    var d = 2
+    while d * d <= n
+        if n % d == 0
+            return false
+        end
+        d = d + 1
+    end
+    return true
+end

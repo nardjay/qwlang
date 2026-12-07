@@ -29,6 +29,16 @@ fn collect_statements(
     for stmt in stmts {
         match stmt {
             Stmt::Import { ref module, span } => {
+                if let Some(src) = std_source(module) {
+                    if visited.insert(PathBuf::from(format!("<std>/{}", module))) {
+                        let file = format!("<std>/{}.qw", module);
+                        let tokens = Lexer::new(src, &file).tokenize()?;
+                        let mod_prog = Parser::new(tokens, &file).parse()?;
+                        let mod_name = module.rsplit('.').next().unwrap_or(module).to_string();
+                        collect_statements(mod_prog.statements, base_dir, visited, out, Some(&mod_name))?;
+                    }
+                    continue;
+                }
                 if matches!(
                     module.as_str(),
                     "math" | "files" | "sys" | "net" | "thread" | "json" | "random" | "time" | "os"
@@ -299,6 +309,16 @@ fn rewrite_expr(expr: &mut Expr, ns: &str) {
             }
         }
         _ => {}
+    }
+}
+
+/// Standard library modules, embedded in the qw binary (see std/*.qw).
+fn std_source(module: &str) -> Option<&'static str> {
+    match module {
+        "std.num" => Some(include_str!("../std/num.qw")),
+        "std.text" => Some(include_str!("../std/text.qw")),
+        "std.list" => Some(include_str!("../std/list.qw")),
+        _ => None,
     }
 }
 

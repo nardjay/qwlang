@@ -1,0 +1,29 @@
+# std.list - helpers for lists of ints. Use: import std.list  then  list.sum_of(xs)
+
+fn sum_of(xs: list[int]) -> int
+    var total = 0
+    for x in xs
+        total = total + x
+    end
+    return total
+end
+
+fn max_of(xs: list[int]) -> int
+    var best = xs[0]
+    for x in xs
+        if x > best
+            best = x
+        end
+    end
+    return best
+end
+
+fn min_of(xs: list[int]) -> int
+    var best = xs[0]
+    for x in xs
+        if x < best
+            best = x
+        end
+    end
+    return best
+end

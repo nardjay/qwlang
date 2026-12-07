@@ -188,3 +188,22 @@ Run it with `qw run examples/calculator.qw`.
 - **Using `elsif`**: works, but `else if` is the form used in these docs.
 - **Using `print`**: write `say`.
 - **Text vs number**: `input` returns text, so wrap it in `num(...)` before doing math.
+
+## 14. Standard library
+
+Import a library, then call its functions with the module name in front:
+
+```qw
+import std.num
+import std.text
+import std.list
+
+say num.is_prime(97)            # true
+say text.repeat_str("ab", 3)    # ababab
+var xs: list[int] = [4, 9, 2]
+say list.sum_of(xs)             # 15
+```
+
+- `std.num`: is_even, is_odd, abs_int, max2, min2, clamp, gcd, is_prime
+- `std.text`: repeat_str, is_blank, pad_left, reverse, count_char
+- `std.list`: sum_of, max_of, min_of (list of int; use `list[int]`)

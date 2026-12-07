@@ -535,7 +535,19 @@ impl Parser {
         let module = match self.peek_kind().clone() {
             TokenKind::Ident(name) => {
                 self.advance();
-                name
+                let mut full = name;
+                while matches!(self.peek_kind(), TokenKind::Dot) {
+                    self.advance();
+                    match self.peek_kind().clone() {
+                        TokenKind::Ident(part) => {
+                            self.advance();
+                            full.push('.');
+                            full.push_str(&part);
+                        }
+                        _ => return Err(self.error("Expected name after '.' in import", span)),
+                    }
+                }
+                full
             }
             TokenKind::Str(path) => {
                 self.advance();

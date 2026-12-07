@@ -1,0 +1,44 @@
+# std.text - string helpers. Use: import std.text  then  text.repeat_str("ab", 3)
+
+fn repeat_str(s: str, n: int) -> str
+    var out = ""
+    var i = 0
+    while i < n
+        out = out + s
+        i = i + 1
+    end
+    return out
+end
+
+fn is_blank(s: str) -> bool
+    return len(trim(s)) == 0
+end
+
+fn pad_left(s: str, width: int, fill: str) -> str
+    var out = s
+    while len(out) < width
+        out = fill + out
+    end
+    return out
+end
+
+fn reverse(s: str) -> str
+    var parts: list[str] = chars(s)
+    var out = ""
+    var i = len(parts) - 1
+    while i >= 0
+        out = out + parts[i]
+        i = i - 1
+    end
+    return out
+end
+
+fn count_char(s: str, ch: str) -> int
+    var n = 0
+    for c in chars(s)
+        if c == ch
+            n = n + 1
+        end
+    end
+    return n
+end
