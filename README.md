@@ -149,18 +149,6 @@ Settings: `qw.compilerPath`, `qw.strictByDefault`, `qw.hover`, `qw.completion`.
 `.vscode/tasks.json` provides Run / Check / Build tasks, and `run-qw.bat` runs a file from
 Explorer. The LSP has no go-to-definition, rename, or formatting yet.
 
-## Known limitations
-
-These are real and tracked in [`KNOW_ISSUE.md`](KNOW_ISSUE.md):
-
-- **Dictionary value types are not enforced.** `var d: dict[str, int] = {"a": "x"}` is accepted.
-- **`--os` is Stage 0 only.** It emits a `no_std` library with a COM1 serial driver. It does not
-  yet produce a bootable image, and it has not been run in QEMU or on hardware.
-- **Limited test coverage.** `cargo test --test compiler_tests` covers 18 cases. The LSP is tested
-  with `node scripts/test-lsp-client.js`.
-- **Generated code requires `rustc`.** Each `run`/`build` calls the Rust toolchain, so compile
-  times are those of `rustc`.
-
 ## Project docs
 
 - [`cheat.md`](cheat.md) — beginner guide

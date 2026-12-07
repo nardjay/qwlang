@@ -19,10 +19,13 @@
 - **Package metadata**: `Cargo.toml` description now says v4.0.0 (was v2.0.0).
 
 - **Dictionaries**: strict mode accepts mixed-type dicts and dot-field writes (`d.x += 1`); int keys work (`d[5]`); `dict[K, V]` annotations parse (`src/semantic.rs`, `src/codegen.rs`, `src/parser.rs`).
+- **Functions and top-level variables**: a function that reads a top-level `var` now gets a clear semantic error (it used to pass the check and then fail in `rustc`). Pass the value as a parameter (`src/semantic.rs`).
+- **LSP built-in catalogue**: removed entries for builtins that do not exist (`upper`, `find`, `sort`, `json_encode`, and others) and added the real ones (`json_stringify`, `os_list_dir`, `exec_output`, and others).
 - **Integer division**: `/` on ints returns a decimal (`7 / 2` is `3.5`); `//` floors toward negative infinity (`-7 // 2` is `-4`) (`src/runtime.rs`).
 
 ### Known gaps
 - `dict[K, V]` value types are parsed but not enforced. See `KNOW_ISSUE.md`.
+- Float math built-ins (`floor`, `ceil`, `abs`, `sqrt`, `sin`, `cos`) fail to build on float literals. See `KNOW_ISSUE.md`.
 
 ## v4.0.0
 

@@ -254,56 +254,55 @@ fn publish<W: Write>(writer: &mut W, uri: &str, diags: &str) {
 /// examples readable (they contain quotes and backticks) with no escaping.
 const BUILTIN_TABLE: &str = r###"
 say|14|say <value>|Print a value plus a newline to stdout.
-input|3|input(prompt: str) -> str|Read one line from stdin after printing a prompt. Returns null when stdin is closed or the typed value is not a string, so wrap it for arithmetic: parseInt(str(input("n"))).
-len|3|len(list | str) -> int|Item count of a list, or character count of a string.
-push|3|push(list, value)|Append one value to a list in place. No return value: say push(l, 1) prints null.
-format|3|format(template, ...args) -> str|Fill `{}` placeholders left to right. Does not stringify nested lists or dicts for you; use json_encode for structured data.
+spawn|14|spawn fn_name(args)|Run a function on a new thread. Collect the result with join_task.
+input|3|input(prompt) -> str|Print the prompt, then read one line from stdin as a string. Convert with int() or num() before arithmetic.
+len|3|len(value) -> int|Item count of a list, or character count of a string.
+num|3|num(value) -> float|Convert a string or number to a float. Stops the program with a runtime error when the text is not a number.
+int|3|int(value) -> int|Convert a string or number to an integer. Stops the program with a runtime error when the text is not an integer.
 str|3|str(value) -> str|Display form of any value. Required before `+` concatenation, because `"a" + 1` is a type error in QW.
-int|3|int(value) -> int|Convert or parse an integer.
-float|3|float(value) -> float|Convert or parse a float.
-bool|3|bool(value) -> bool|Truthy conversion.
-type_of|3|type_of(value) -> str|Runtime type name, for example "int", "float", "bool", "null".
-abs|3|abs(n)|Absolute value.
-min|3|min(a, b)|Smaller of two values.
-max|3|max(a, b)|Larger of two values.
-sum|3|sum(list)|Sum of a numeric list.
-round|3|round(n) -> int|Round to the nearest integer.
-sort|3|sort(list)|Sort a list in place.
-reverse|3|reverse(list)|Reverse a list in place.
-slice|3|slice(seq, start, end)|Sub-range of a string or list.
-split|3|split(str, sep) -> list|Split a string into a list of pieces. Returns null for a non-string first argument.
-replace|3|replace(str, from, to) -> str|Replace every occurrence of `from`.
-contains|3|contains(seq, value) -> bool|Membership test for lists, dicts and strings.
-find|3|find(str, needle) -> int|Index of the first occurrence, or null when absent.
-upper|3|upper(str) -> str|Uppercase copy.
-lower|3|lower(str) -> str|Lowercase copy.
+push|3|push(list, value)|Append one value to a list in place. Returns nothing.
+pop|3|pop(list)|Remove and return the last item of a list.
+abs|3|abs(n) -> float|Absolute value.
+sqrt|3|sqrt(n) -> float|Square root.
+floor|3|floor(n) -> float|Round down. Float literal arguments (floor(2.7)) do not build yet; store the value in a variable first (see KNOW_ISSUE.md).
+ceil|3|ceil(n) -> float|Round up.
+sin|3|sin(n) -> float|Sine (radians).
+cos|3|cos(n) -> float|Cosine (radians).
+pow|3|pow(base, exp) -> float|Raise base to exp.
+split|3|split(str, sep) -> list|Split a string into a list of pieces.
+join|3|join(list, sep) -> str|Join a list of strings with a separator.
+replace|3|replace(str, from, to) -> str|Replace every occurrence of `from` with `to`.
+contains|3|contains(str, part) -> bool|Whether the string contains the part.
+trim|3|trim(str) -> str|Remove whitespace from both ends.
+substr|3|substr(str, start, length) -> str|Substring starting at index `start` with `length` characters.
 chars|3|chars(str) -> list|List of one-character strings.
-lines|3|lines(str) -> list|Split on newlines.
-words|3|words(str) -> list|Split on whitespace.
-read_file|3|read_file(path) -> str|Read a whole file as text. Exits the program with a message when the path cannot be read, so check existence first if that is harsh.
+starts_with|3|starts_with(str, prefix) -> bool|Whether the string starts with the prefix.
+ends_with|3|ends_with(str, suffix) -> bool|Whether the string ends with the suffix.
+map|3|map(list, fn) -> list|New list with fn applied to each item.
+filter|3|filter(list, fn) -> list|New list with the items where fn returns true.
+join_task|3|join_task(handle) -> value|Wait for a spawned task and return its value.
+read_file|3|read_file(path) -> str|Read a whole text file. Stops the program with a runtime error when the file cannot be read.
 write_file|3|write_file(path, text)|Overwrite a text file.
-append_file|3|append_file(path, text)|Append to a text file.
-delete_file|3|delete_file(path) -> bool|Delete a file when it exists.
-exists|3|exists(path) -> bool|Whether a path exists.
-list_dir|3|list_dir(path) -> list|Directory entry names.
-json_encode|3|json_encode(value) -> str|Serialize a value as JSON with the runtime escaping strings for you. Prefer this over hand-building JSON with format().
-json_decode|3|json_decode(text) -> value|Parse JSON text into a value; dict lookups on the result need dot syntax (d.name).
-http_get|3|http_get(url) -> str|GET a URL. http:// is served by std::net::TcpStream with no dependencies; https:// shells out to curl.
-http_post|3|http_post(url, body) -> str|POST a body to a URL using the same transport rules as http_get.
-http_serve|3|http_serve(port, handler)|Serve HTTP on a port and call handler(request) per request.
-spawn|3|spawn(fn) -> task|Run a function on a new thread. Collect it with join_task.
-join_task|3|join_task(handle)|Wait for a spawned task and return its value.
-task_yield|3|task_yield()|Yield the current thread.
-time_now|3|time_now() -> float|Unix time in seconds.
-elapsed_ms|3|elapsed_ms(start) -> float|Milliseconds elapsed since a time_now value.
-now_ms|3|now_ms() -> float|Monotonic millisecond timestamp.
-rand|3|rand(low, high) -> int|Inclusive random integer in range.
-seed_rand|3|seed_rand(value)|Seed the random source.
-env_var|3|env_var(name) -> str|Read an environment variable.
-process_exit|3|process_exit(code)|Terminate the program with an exit code.
-run_cmd|3|run_cmd(command) -> str|Run a shell command and capture its output.
-parse_int|3|parse_int(str) -> int|Parse an integer, returning 0 when invalid.
-parse_float|3|parse_float(str) -> float|Parse a float, returning 0.0 when invalid.
+append_file|3|append_file(path, text)|Append text to a file.
+file_exists|3|file_exists(path) -> bool|Whether a file exists at the path.
+env_get|3|env_get(name) -> str|Read an environment variable.
+env_set|3|env_set(name, value)|Set an environment variable for this program.
+os_list_dir|3|os_list_dir(path) -> list|Directory entry names.
+os_mkdir|3|os_mkdir(path)|Create a directory.
+os_remove|3|os_remove(path)|Delete a file or directory.
+exec|3|exec(command) -> int|Run a shell command and return its exit code.
+exec_output|3|exec_output(command) -> str|Run a shell command and return its output.
+args|3|args() -> list|Command-line arguments passed to the program.
+sleep|3|sleep(ms)|Pause for the given number of milliseconds.
+http_get|3|http_get(url) -> str|GET a URL. http:// uses the built-in TCP client; https:// needs curl on PATH.
+http_post|3|http_post(url, body) -> str|POST a body to a URL, same transport rules as http_get.
+http_serve|3|http_serve(port, handler)|Serve HTTP on a port and call handler(request) for each request.
+json_parse|3|json_parse(text) -> value|Parse JSON text.
+json_stringify|3|json_stringify(value) -> str|Serialize a value as JSON text.
+random_int|3|random_int(low, high) -> int|Random integer in the range.
+random_float|3|random_float() -> float|Random float between 0 and 1.
+time_now_ms|3|time_now_ms() -> int|Unix time in milliseconds.
+time_now_sec|3|time_now_sec() -> int|Unix time in seconds.
 "###;
 
 fn json_item(label: &str, kind: i32, detail: Option<&str>, doc: Option<&str>) -> String {

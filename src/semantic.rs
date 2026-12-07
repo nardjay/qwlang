@@ -85,6 +85,8 @@ pub struct SemanticAnalyzer {
     file: String,
     strict: bool,
     scopes: Vec<HashMap<String, QwType>>,
+    // Top-level scopes hidden while checking a function body (functions cannot read them).
+    hidden_scopes: Vec<HashMap<String, QwType>>,
     var_unified: HashMap<String, QwType>,
     functions: HashMap<String, FnSig>,
     structs: HashMap<String, HashMap<String, QwType>>,
@@ -170,6 +172,7 @@ impl SemanticAnalyzer {
             file: file.into(),
             strict,
             scopes: vec![HashMap::new()],
+            hidden_scopes: Vec::new(),
             var_unified: HashMap::new(),
             functions,
             structs: HashMap::new(),
@@ -809,7 +812,8 @@ impl SemanticAnalyzer {
                     sig.return_ty.clone()
                 };
 
-                self.push_scope();
+                let outer = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
+                self.hidden_scopes = outer;
                 for p in params.iter() {
                     let t = if p.ty == QwType::Unknown {
                         QwType::Dyn
@@ -821,7 +825,7 @@ impl SemanticAnalyzer {
                 for s in &mut *body {
                     self.analyze_stmt(s)?;
                 }
-                self.pop_scope();
+                self.scopes = std::mem::take(&mut self.hidden_scopes);
 
                 let inferred_ret = if self.current_fn_return == QwType::Unknown {
                     QwType::Void
@@ -1050,7 +1054,18 @@ impl SemanticAnalyzer {
                 QwType::Task(Box::new(inner_ty))
             }
             ExprKind::Ident(name) => self.get_var(name).ok_or_else(|| {
-                self.error(format!("Undefined variable: {}", name), span)
+                let hidden = self
+                    .hidden_scopes
+                    .iter()
+                    .any(|s| s.contains_key(name));
+                if hidden {
+                    self.error(
+                        format!("Undefined variable: {} (functions cannot read top-level variables; pass it as a parameter)", name),
+                        span,
+                    )
+                } else {
+                    self.error(format!("Undefined variable: {}", name), span)
+                }
             })?,
             ExprKind::List(items) => {
                 let mut elem_ty = QwType::Unknown;

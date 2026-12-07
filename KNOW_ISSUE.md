@@ -25,6 +25,18 @@ where one exists, and where the fix would go.
 ### 5. `elsif` (fixed)
 - `elsif` is an alias for `else if`. The lexer rewrites it (`src/lexer.rs`), so `if / elsif / else / end` works.
 
+### 6a. Functions cannot read top-level variables (fixed)
+- Functions only see their own parameters and locals. Reading a top-level `var` inside a function
+  is now a semantic error that says so. Pass the value as a parameter instead.
+
+### 6b. Float math built-ins fail on float literals
+- `say floor(2.7)`, `ceil(2.1)`, `abs(-2.5)`, `sqrt(2.0)`, `sin(1.0)` produce Rust that does not compile
+  (`ambiguous numeric type {float}`). Store the value in a variable first: `var f = 2.7` then `say floor(f)`.
+  Integer literals work (`sqrt(16)`).
+
+### 6c. Unannotated `list` parameters fail to build
+- `fn f(xs: list) -> int` fails to build (`cannot find type QwValue`). Use `xs: list[int]` or `list[str]`.
+
 ### 6. Closures need explicit function types
 - Closures need explicit function types. Declare them as `-> fn(T) -> R` (see `cheat.md`).
   Inferred closure types were not tested.

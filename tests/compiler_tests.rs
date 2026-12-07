@@ -467,13 +467,13 @@ fn test_lsp_hover_completion_and_diagnostics() {
     );
     // Builtins must arrive with their signature plus the runtime caveat documented.
     assert!(
-        all.contains(r#""label":"json_encode""#)
-            && all.contains(r#""detail":"json_encode(value) -> str""#),
+        all.contains(r#""label":"json_stringify""#)
+            && all.contains(r#""detail":"json_stringify(value) -> str""#),
         "builtins must carry signatures:\n{}",
         all
     );
     assert!(
-        all.contains("Returns null when stdin"),
+        all.contains("Print the prompt, then read one line"),
         "builtin docs must describe runtime behaviour:\n{}",
         all
     );
