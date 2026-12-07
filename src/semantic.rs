@@ -94,6 +94,9 @@ pub struct SemanticAnalyzer {
     loop_depth: usize,
     current_fn_return: QwType,
     uses_dyn: bool,
+    /// Set when the program uses dicts. Dicts hold `QwValue`, so the runtime must be emitted,
+    /// but this is not a strict-mode violation.
+    uses_dict: bool,
 }
 
 impl SemanticAnalyzer {
@@ -176,6 +179,7 @@ impl SemanticAnalyzer {
             loop_depth: 0,
             current_fn_return: QwType::Unknown,
             uses_dyn: false,
+            uses_dict: false,
         }
     }
 
@@ -398,6 +402,7 @@ impl SemanticAnalyzer {
         // Pass 4: Re-run with finalized function signatures & unified variable types
         self.scopes = vec![HashMap::new()];
         self.uses_dyn = false;
+        self.uses_dict = false;
         self.loop_depth = 0;
         for stmt in &mut program.statements {
             self.analyze_stmt(stmt)?;
@@ -413,7 +418,7 @@ impl SemanticAnalyzer {
             ));
         }
 
-        Ok(self.uses_dyn)
+        Ok(self.uses_dyn || self.uses_dict)
     }
 
     fn analyze_stmt(&mut self, stmt: &mut Stmt) -> Result<(), QwError> {
@@ -523,6 +528,12 @@ impl SemanticAnalyzer {
                     self.error(format!("Undefined variable: {}", name), *span)
                 })?;
                 let val_ty = self.analyze_expr(value)?;
+                if *op == AssignOp::DivAssign && existing == QwType::Int {
+                    return Err(self.error(
+                        format!("'/=' on int '{}' would make it a decimal. Write {} = {} // n for integer division", name, name, name),
+                        *span,
+                    ));
+                }
                 let unified = if *op == AssignOp::Assign {
                     QwType::unify(&existing, &val_ty)
                 } else {
@@ -544,14 +555,16 @@ impl SemanticAnalyzer {
             }
             Stmt::IndexAssign {
                 target,
+                target_ty,
                 index,
                 value,
                 span,
                 ..
             } => {
-                if self.get_var(target).is_none() {
-                    return Err(self.error(format!("Undefined variable: {}", target), *span));
-                }
+                let t_ty = self.get_var(target).ok_or_else(|| {
+                    self.error(format!("Undefined variable: {}", target), *span)
+                })?;
+                *target_ty = t_ty;
                 self.analyze_expr(index)?;
                 self.analyze_expr(value)?;
                 Ok(())
@@ -590,6 +603,9 @@ impl SemanticAnalyzer {
                             ));
                         }
                     }
+                } else if t_ty == QwType::Dict {
+                    self.uses_dict = true;
+                    self.analyze_expr(value)?;
                 } else {
                     self.uses_dyn = true;
                     self.analyze_expr(value)?;
@@ -1048,7 +1064,7 @@ impl SemanticAnalyzer {
                 QwType::List(Box::new(elem_ty))
             }
             ExprKind::Dict(entries) => {
-                self.uses_dyn = true;
+                self.uses_dict = true;
                 for (_, val) in entries {
                     self.analyze_expr(val)?;
                 }
@@ -1100,6 +1116,11 @@ impl SemanticAnalyzer {
                 match t_ty {
                     QwType::List(inner) => *inner,
                     QwType::Str => QwType::Str,
+                    // Dict values are always dynamic (QwValue); reading one is not a fallback.
+                    QwType::Dict => {
+                        self.uses_dict = true;
+                        QwType::Dyn
+                    }
                     _ => {
                         self.uses_dyn = true;
                         QwType::Dyn
@@ -1118,6 +1139,9 @@ impl SemanticAnalyzer {
                             span,
                         )
                     })?
+                } else if t_ty == QwType::Dict {
+                    self.uses_dict = true;
+                    QwType::Dyn
                 } else {
                     self.uses_dyn = true;
                     QwType::Dyn
@@ -1142,7 +1166,24 @@ impl SemanticAnalyzer {
                             QwType::unify(&l_ty, &r_ty)
                         }
                     }
-                    BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                    BinaryOp::Div => {
+                        // '/' is true division: int / int gives float
+                        match QwType::unify(&l_ty, &r_ty) {
+                            QwType::Int => QwType::Float,
+                            other => other,
+                        }
+                    }
+                    BinaryOp::IntDiv => {
+                        let ty = QwType::unify(&l_ty, &r_ty);
+                        if ty != QwType::Int {
+                            return Err(self.error(
+                                "'//' (floor division) works on int values only. Use '/' for decimal division".to_string(),
+                                span,
+                            ));
+                        }
+                        QwType::Int
+                    }
+                    BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Rem => {
                         QwType::unify(&l_ty, &r_ty)
                     }
                 }
@@ -1310,7 +1351,7 @@ impl SemanticAnalyzer {
             ExprKind::ModuleCall { .. } => unreachable!(),
         };
 
-        if matches!(ty, QwType::Dyn) {
+        if matches!(ty, QwType::Dyn) && !matches!(expr.kind, ExprKind::Index { .. } | ExprKind::Field { .. }) {
             self.uses_dyn = true;
         }
         expr.ty = ty.clone();

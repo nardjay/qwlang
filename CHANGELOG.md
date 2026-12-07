@@ -18,8 +18,11 @@
 - **LSP**: `didChange` and `didSave` now republish diagnostics. Completion keeps the last good symbol table while the buffer doesn't parse. Hover prefers builtin catalogue entries. Unknown methods return `MethodNotFound`.
 - **Package metadata**: `Cargo.toml` description now says v4.0.0 (was v2.0.0).
 
+- **Dictionaries**: strict mode accepts mixed-type dicts and dot-field writes (`d.x += 1`); int keys work (`d[5]`); `dict[K, V]` annotations parse (`src/semantic.rs`, `src/codegen.rs`, `src/parser.rs`).
+- **Integer division**: `/` on ints returns a decimal (`7 / 2` is `3.5`); `//` floors toward negative infinity (`-7 // 2` is `-4`) (`src/runtime.rs`).
+
 ### Known gaps
-- Dict type annotations and strict mode with mixed-type dicts are still broken. See `KNOW_ISSUE.md`.
+- `dict[K, V]` value types are parsed but not enforced. See `KNOW_ISSUE.md`.
 
 ## v4.0.0
 

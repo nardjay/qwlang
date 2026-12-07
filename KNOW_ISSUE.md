@@ -5,31 +5,25 @@ where one exists, and where the fix would go.
 
 ## Dictionaries
 
-### 1. Strict mode rejects dicts with mixed value types
-- **Symptom**: `qw check --strict` on `var d = {"a": 1, "b": "x"}` reports
-  `Strict mode violation: dynamic 'QwValue' fallback was triggered`. Homogeneous dicts such as
-  `{"a": 1, "b": 2}` pass strict mode.
-- **Workaround**: keep dict values one type, or use relaxed mode (`qw run file.qw`).
-- **Why**: dicts are `HashMap<String, QwValue>`, so reading a value yields a dynamic `QwValue`.
-  The real fix is typed dict values (`dict[str, int]`).
+### 1. Strict mode with mixed-type dicts (fixed)
+- `var d = {"a": 1, "b": "x", "c": true}` now passes `qw check --strict`. Reads, writes, `d.key`, and
+  `len(d)` work in strict mode. Values are stored as `QwValue`, so you must handle a value's type yourself.
 
-### 2. Dict type annotation does not parse
-- **Symptom**: `var d: dict[str, int] = {}` gives a parser error, `Expected '=' after variable name`.
-- **Workaround**: drop the annotation: `var d = {}`.
-- **Where**: `parse_type_name` in `src/parser.rs`.
+### 2. Dict type annotation parses but is not enforced
+- `var d: dict[str, int] = {"a": "x"}` parses and passes `--strict`, but `"x"` is not rejected.
+  Only the syntax is accepted.
 
-### 3. Dict keys must be strings
-- `d["a"]` and `var k = "a"` then `d[k]` work. `d[5]` (non-string key) is not supported.
+### 3. Integer dict keys (fixed)
+- `d[5] = "five"` and `d[5]` work. Int keys are stored as decimal text, so `d[5]` and `d["5"]` are the same entry.
 
 ### 4. Dict behaviour
-- Verified: literal and variable string keys, `d.score` dot access, `d["x"] = v` writes, `d.newkey = v`,
-  `len(d)`, and `"{d["a"]}"` interpolation.
+- Verified: string and int keys (literal and variable), `d.score` dot access, `d["x"] = v`, `d.newkey = v`,
+  `d.score += 5`, `len(d)`, and `"{d["a"]}"` interpolation.
 
 ## Syntax
 
-### 5. `elsif` gives a misleading error (fixed)
-- **Fixed**: `src/parser.rs` `parse_statement` now reports "QW has no 'elsif'. Write 'else if' instead
-  (one shared 'end')." Use `else if` in your code.
+### 5. `elsif` (fixed)
+- `elsif` is an alias for `else if`. The lexer rewrites it (`src/lexer.rs`), so `if / elsif / else / end` works.
 
 ### 6. Closures need explicit function types
 - Closures need explicit function types. Declare them as `-> fn(T) -> R` (see `cheat.md`).

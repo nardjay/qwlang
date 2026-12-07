@@ -21,6 +21,7 @@ pub enum BinaryOp {
     Sub,
     Mul,
     Div,
+    IntDiv,
     Rem,
     Eq,
     Neq,
@@ -102,6 +103,7 @@ pub enum Stmt {
     },
     IndexAssign {
         target: String,
+        target_ty: QwType,
         op: AssignOp,
         index: Expr,
         value: Expr,

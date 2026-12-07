@@ -95,17 +95,18 @@ For a beginner tutorial, read [`cheat.md`](cheat.md).
 | Output | `say "x = {x}"` |
 | Input | `var s = input("prompt ")` (returns text; use `num(s)` for numbers) |
 | Variables / constants | `var n = 1`, `const MAX = 100` |
-| Conditionals | `if … else if … else … end` (there is no `elsif`) |
+| Conditionals | `if … else if … else … end` (`elsif` also works) |
 | Loops | `while`, `for i in 0..10`, `for i in 0..=10`, `repeat` |
 | Functions | `fn add(a: int, b: int) -> int … end` |
 | Closures | give the function type: `var f: fn(int) -> int = fn(x: int) -> int … end` |
 | Structs / enums / `match` | supported; see `examples/v4_features.qw` |
-| Dictionaries | `var d = {"a": 1}`; `d["a"]`, `d.a`, `d["b"] = 2`, `len(d)` |
+| Dictionaries | `var d = {"a": 1, 5: "x"}`; `d["a"]`, `d.a`, `d[5]`, `d["b"] = 2`, `len(d)` |
 | Concurrency | `spawn` and `join_task` |
 | HTTP | `http_get`, `http_post` (`http://` in pure Rust; `https://` via `curl`) |
 | Modules | `qw install <git_url>` clones a module into `modules/` |
 
-Integer division truncates: `7 / 2` is `3`. Use `7.0 / 2.0` for `3.5`.
+Division: `/` always gives a decimal (`7 / 2` is `3.5`). `//` is floor division (`7 // 2` is `3`,
+`-7 // 2` is `-4`).
 
 ## CLI
 
@@ -123,8 +124,7 @@ Integer division truncates: `7 / 2` is `3`. Use `7.0 / 2.0` for `3.5`.
 | `qw lsp` | Start the language server (stdio) |
 | `qw emit --os` / `qw build --os` | Freestanding `no_std` output (experimental, see below) |
 
-`--strict` rejects dynamic fallbacks. It currently rejects dictionaries with mixed value types
-(see [`KNOW_ISSUE.md`](KNOW_ISSUE.md) #1).
+`--strict` rejects dynamic fallbacks. Dictionaries with mixed value types are accepted.
 
 ## Editor support (VS Code)
 
@@ -153,9 +153,7 @@ Explorer. The LSP has no go-to-definition, rename, or formatting yet.
 
 These are real and tracked in [`KNOW_ISSUE.md`](KNOW_ISSUE.md):
 
-- **Dictionaries are partly working.** Mixed-value dicts fail `--strict`. `var d: dict[str, int] = …`
-  does not parse. Only string keys are supported.
-- **`elsif` gives a vague error.** Use `else if`.
+- **Dictionary value types are not enforced.** `var d: dict[str, int] = {"a": "x"}` is accepted.
 - **`--os` is Stage 0 only.** It emits a `no_std` library with a COM1 serial driver. It does not
   yet produce a bootable image, and it has not been run in QEMU or on hardware.
 - **Limited test coverage.** `cargo test --test compiler_tests` covers 18 cases. The LSP is tested

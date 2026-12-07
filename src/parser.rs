@@ -36,14 +36,6 @@ impl Parser {
 
     fn parse_statement(&mut self) -> Result<Stmt, QwError> {
         let span = self.current_span();
-        if let TokenKind::Ident(word) = self.peek_kind() {
-            if word == "elsif" || word == "elif" {
-                return Err(self.error(
-                    format!("QW has no '{}'. Write 'else if' instead (one shared 'end').", word),
-                    span,
-                ));
-            }
-        }
         match self.peek_kind() {
             TokenKind::Var => self.parse_var_decl(),
             TokenKind::Const => self.parse_const_decl(),
@@ -250,7 +242,18 @@ impl Parser {
                     "float" | "decimal" => Ok(QwType::Float),
                     "str" | "string" => Ok(QwType::Str),
                     "bool" => Ok(QwType::Bool),
-                    "dict" => Ok(QwType::Dict),
+                    "dict" => {
+                        // Optional `dict[K, V]`. Dicts are always string-keyed `QwValue`
+                        // maps, so K and V are parsed for readability but not enforced.
+                        if matches!(self.peek_kind(), TokenKind::LBracket) {
+                            self.advance();
+                            self.parse_type_name()?;
+                            self.expect(&TokenKind::Comma, "Expected ',' between dict key and value types")?;
+                            self.parse_type_name()?;
+                            self.expect(&TokenKind::RBracket, "Expected ']' after dict value type")?;
+                        }
+                        Ok(QwType::Dict)
+                    }
                     "dyn" => Ok(QwType::Dyn),
                     "void" => Ok(QwType::Void),
                     "list" => {
@@ -573,6 +576,7 @@ impl Parser {
                     if let ExprKind::Ident(name) = target.kind {
                         Ok(Stmt::IndexAssign {
                             target: name,
+                            target_ty: QwType::Unknown,
                             op,
                             index: *index,
                             value,
@@ -744,6 +748,7 @@ impl Parser {
         while let Some(op) = match self.peek_kind() {
             TokenKind::Star => Some(BinaryOp::Mul),
             TokenKind::Slash => Some(BinaryOp::Div),
+            TokenKind::SlashSlash => Some(BinaryOp::IntDiv),
             TokenKind::Percent => Some(BinaryOp::Rem),
             _ => None,
         } {
@@ -1026,9 +1031,13 @@ impl Parser {
                                 self.advance();
                                 k
                             }
+                            TokenKind::Int(n) => {
+                                self.advance();
+                                n.to_string()
+                            }
                             _ => {
                                 return Err(self.error(
-                                    "Expected dictionary key (identifier or string)",
+                                    "Expected dictionary key (identifier, string, or integer)",
                                     self.current_span(),
                                 ))
                             }

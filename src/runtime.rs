@@ -51,7 +51,8 @@ pub fn qw_div_i64(a: i64, b: i64) -> i64 {
     if b == 0 {
         panic!("QW Runtime Error: Division by zero");
     }
-    a.wrapping_div(b)
+    let q = a.wrapping_div(b);
+    if a.wrapping_rem(b) != 0 && ((a < 0) != (b < 0)) { q - 1 } else { q }
 }
 
 pub fn qw_rem_i64(a: i64, b: i64) -> i64 {
@@ -722,7 +723,7 @@ impl Div for QwValue {
         match (self, rhs) {
             (QwValue::Int(a), QwValue::Int(b)) => {
                 if b == 0 { panic!("QW Runtime Error: Division by zero"); }
-                QwValue::Int(a / b)
+                QwValue::Float(a as f64 / b as f64)
             }
             (QwValue::Float(a), QwValue::Float(b)) => {
                 if b == 0.0 { panic!("QW Runtime Error: Division by zero"); }
@@ -891,7 +892,8 @@ pub fn qw_div_i64(a: i64, b: i64) -> i64 {
     if b == 0 {
         panic!("QW Runtime Error: Division by zero");
     }
-    a.wrapping_div(b)
+    let q = a.wrapping_div(b);
+    if a.wrapping_rem(b) != 0 && ((a < 0) != (b < 0)) { q - 1 } else { q }
 }
 
 pub fn qw_rem_i64(a: i64, b: i64) -> i64 {

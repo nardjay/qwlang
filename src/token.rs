@@ -54,6 +54,7 @@ pub enum TokenKind {
     Minus,
     Star,
     Slash,
+    SlashSlash,
     Percent,
 
     // Assignment Operators

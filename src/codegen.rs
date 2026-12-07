@@ -202,18 +202,24 @@ impl CodeGenerator {
             }
             Stmt::IndexAssign {
                 target,
+                target_ty,
                 op,
                 index,
                 value,
                 ..
             } => {
                 let idx_code = self.emit_expr(index);
-                if index.ty == QwType::Str && *op == AssignOp::Assign {
+                if *target_ty == QwType::Dict && *op == AssignOp::Assign
+                    && matches!(index.ty, QwType::Str | QwType::Int)
+                {
+                    // Dict keys are strings; integer keys are stored as their decimal text.
+                    let key = if index.ty == QwType::Str {
+                        format!("({})", idx_code)
+                    } else {
+                        format!("({}).to_string()", idx_code)
+                    };
                     let val_dyn = self.emit_expr_as(value, &QwType::Dyn);
-                    self.line(&format!(
-                        "qw_v_{}.insert(({}), {});",
-                        target, idx_code, val_dyn
-                    ));
+                    self.line(&format!("qw_v_{}.insert({}, {});", target, key, val_dyn));
                     return;
                 }
                 let val_code = self.emit_expr(value);
@@ -812,8 +818,13 @@ impl CodeGenerator {
             ExprKind::Index { target, index } => {
                 let t = self.emit_expr(target);
                 let i = self.emit_expr(index);
-                if target.ty == QwType::Dict && index.ty == QwType::Str {
-                    format!("({}).get(&({})).cloned().unwrap_or(QwValue::Null)", t, i)
+                if target.ty == QwType::Dict && matches!(index.ty, QwType::Str | QwType::Int) {
+                    let key = if index.ty == QwType::Str {
+                        format!("({})", i)
+                    } else {
+                        format!("({}).to_string()", i)
+                    };
+                    format!("({}).get(&{}).cloned().unwrap_or(QwValue::Null)", t, key)
                 } else if target.ty == QwType::Dyn || index.ty == QwType::Dyn {
                     format!("({}).index_get(&({}))", t, i)
                 } else if matches!(target.ty, QwType::List(_)) {
@@ -856,7 +867,8 @@ impl CodeGenerator {
                     BinaryOp::Add => format!("({} + {})", l, r),
                     BinaryOp::Sub => format!("({} - {})", l, r),
                     BinaryOp::Mul => format!("({} * {})", l, r),
-                    BinaryOp::Div => if unified == QwType::Int { format!("qw_div_i64({}, {})", l, r) } else { format!("({} / {})", l, r) },
+                    BinaryOp::Div => if unified == QwType::Int { format!("((({}) as f64) / (({}) as f64))", l, r) } else { format!("({} / {})", l, r) },
+                    BinaryOp::IntDiv => format!("qw_div_i64({}, {})", l, r),
                     BinaryOp::Rem => if unified == QwType::Int { format!("qw_rem_i64({}, {})", l, r) } else { format!("({} % {})", l, r) },
                     BinaryOp::Eq => format!("({} == {})", l, r),
                     BinaryOp::Neq => format!("({} != {})", l, r),

@@ -58,7 +58,14 @@ impl Lexer {
             }
 
             if ch.is_ascii_alphabetic() || ch == '_' {
-                tokens.push(self.lex_identifier());
+                let tok = self.lex_identifier();
+                if matches!(&tok.kind, TokenKind::Ident(w) if w == "elsif") {
+                    // 'elsif' is an alias for 'else if'
+                    tokens.push(Token::new(TokenKind::Else, tok.span));
+                    tokens.push(Token::new(TokenKind::If, tok.span));
+                } else {
+                    tokens.push(tok);
+                }
                 continue;
             }
 
@@ -142,6 +149,8 @@ impl Lexer {
                     self.advance();
                     if self.match_char('=') {
                         Token::new(TokenKind::SlashEqual, span)
+                    } else if self.match_char('/') {
+                        Token::new(TokenKind::SlashSlash, span)
                     } else {
                         Token::new(TokenKind::Slash, span)
                     }

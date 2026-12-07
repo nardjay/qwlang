@@ -37,16 +37,15 @@ Last test run: this session, against the current `src/`.
 
 ## What is partial or broken
 
-- **Dictionaries**: work for basic dot access and literal keys in relaxed mode. Broken: type
-  annotations, variable keys, strict mode. See `KNOW_ISSUE.md` #1-#4.
+- **Dictionaries**: string and int keys, dot access, mixed value types, and strict mode all work.
+  Not enforced: `dict[K, V]` annotations (parsed only). See `KNOW_ISSUE.md` #1-#4.
 - **`--os` mode**: Stage 0 only. A `no_std` staticlib with a serial driver is produced, but
   `qw build --os` does not yet make a bootable image. Stages 1-3 are not started.
-- **`elsif`**: rejected with an unhelpful message. Use `else if`.
-- **Integer division**: `7 / 2` is `3`. Use `7.0 / 2.0` for `3.5`.
+- **Division**: `/` gives a decimal (`7 / 2` is `3.5`); `//` floors (`-7 // 2` is `-4`).
 
 ## Roadmap
 
-1. **Dict fixes**: type annotations, variable keys, strict-mode support.
+1. **Dict types**: enforce `dict[K, V]` annotations.
 2. **OS Stage 0 finish**: wire `build --os` through `templates/kernel/` (linker script, target
    `x86_64-unknown-none`) to produce a bootable image.
 3. **OS Stage 1**: raw pointers, volatile I/O, and other low-level primitives. Details in `OS_ROADMAP.md`.

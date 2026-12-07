@@ -57,8 +57,8 @@ say "Double is {n * 2}"
 | `/`      | divide         |
 
 ```qw
-say 7 / 2          # 3 (whole numbers divide to whole numbers)
-say 7.0 / 2.0     # 3.5
+say 7 / 2          # 3.5 (/ always gives a decimal)
+say 7 // 2         # 3 (// floors: -7 // 2 is -4)
 ```
 
 Divide by `0.0` is a bad idea. Check first (see the calculator below).
@@ -185,6 +185,6 @@ Run it with `qw run examples/calculator.qw`.
 ## 13. Common mistakes
 
 - **Forgetting `end`**: every `if`, `while`, `for`, and `fn` needs one.
-- **Using `elsif`**: write `else if`.
+- **Using `elsif`**: works, but `else if` is the form used in these docs.
 - **Using `print`**: write `say`.
 - **Text vs number**: `input` returns text, so wrap it in `num(...)` before doing math.
