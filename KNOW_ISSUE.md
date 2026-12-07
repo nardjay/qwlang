@@ -21,9 +21,9 @@ Every fixed bug gets a regression test in `tests/compiler_tests.rs` before it is
 | D1 | Moderate | Signature help counts commas inside nested calls | Fixed |
 | D2 | Moderate | URI decoding handles only `%20` | Fixed |
 | D3 | Moderate | LSP columns count characters, not UTF-16 code units | Fixed |
-| D4 | Moderate | LSP keeps stale symbols after a document becomes valid and empty | Open |
-| D5 | Moderate | `qw new` accepts paths outside the current folder and names that break the generated TOML | Open |
-| D6 | Moderate | Dict type annotation (`dict[str, int]`) parses but values are not checked (item 2) | Open |
+| D4 | Moderate | LSP keeps stale symbols after a document becomes valid and empty | Fixed |
+| D5 | Moderate | `qw new` accepts paths outside the current folder and names that break the generated TOML | Fixed (with C1) |
+| D6 | Moderate | Dict type annotation (`dict[str, int]`) parses but values are not checked | Fixed |
 | D7 | Moderate | JSON-RPC fields are read by substring search; string ids containing commas break | Fixed |
 | N1 | Minor | `"{"q"}"`: a quote right after `{` ends the string (item 7) | Documented |
 | N2 | Minor | Closures need explicit `-> fn(T) -> R` types (item 6) | Documented |
@@ -37,10 +37,6 @@ Every fixed bug gets a regression test in `tests/compiler_tests.rs` before it is
 ### 1. Strict mode with mixed-type dicts
 - `var d = {"a": 1, "b": "x", "c": true}` now passes `qw check --strict`. Reads, writes, `d.key`, and
   `len(d)` work in strict mode. Values are stored as `QwValue`, so you must handle a value's type yourself.
-
-### 2. Dict type annotation parses but is not enforced
-- `var d: dict[str, int] = {"a": "x"}` parses and passes `--strict`, but `"x"` is not rejected.
-  Only the syntax is accepted.
 
 ### 3. Integer dict keys
 - `d[5] = "five"` and `d[5]` work. Int keys are stored as decimal text, so `d[5]` and `d["5"]` are the same entry.
@@ -60,7 +56,7 @@ Every fixed bug gets a regression test in `tests/compiler_tests.rs` before it is
 
 ### 6. Closures need explicit function types
 - Closures need explicit function types. Declare them as `-> fn(T) -> R` (see `cheat.md`).
-  Inferred closure types were not tested.
+  An untyped parameter such as `fn(x)` is a clear error: `Closure parameter 'x' needs a type`.
 
 ### 7. Nested string interpolation edge cases
 - Quotes inside `{...}` are handled. A quote directly after `{` still closes the string, so

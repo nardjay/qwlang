@@ -196,7 +196,20 @@ impl SemanticAnalyzer {
     fn literal_fits_annotation(declared: &QwType, actual: &QwType) -> bool {
         match (declared, actual) {
             (QwType::List(_), QwType::List(inner)) => **inner == QwType::Unknown,
-            (QwType::Dict, QwType::Dict) => true,
+            (QwType::Dict(_), QwType::Dict(None)) => true,
+            _ => false,
+        }
+    }
+
+    /// Checks a value written into a `dict[str, V]` against `V`. Untyped dicts accept anything.
+    fn dict_value_error(declared: &QwType, value_ty: &QwType) -> bool {
+        match declared {
+            QwType::Dict(Some(v)) => {
+                !matches!(value_ty, QwType::Unknown | QwType::Dyn | QwType::Null)
+                    && **v != *value_ty
+                    && !(**v == QwType::Float && *value_ty == QwType::Int)
+                    && !Self::literal_fits_annotation(v, value_ty)
+            }
             _ => false,
         }
     }
@@ -483,6 +496,18 @@ impl SemanticAnalyzer {
                 let val_ty = self.analyze_expr(value)?;
                 let mut final_ty = match declared_ty {
                     Some(dt) => {
+                        if let QwType::Dict(Some(_)) = dt {
+                            if let ExprKind::Dict(entries) = &value.kind {
+                                for (_, v) in entries {
+                                    if Self::dict_value_error(dt, &v.ty) {
+                                        return Err(self.error(
+                                            format!("Dict value in '{}' does not match declared type '{}'", name, dt),
+                                            *span,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
                         if self.strict
                             && *dt != val_ty
                             && !matches!(val_ty, QwType::Unknown)
@@ -585,9 +610,15 @@ impl SemanticAnalyzer {
                 let t_ty = self.get_var(target).ok_or_else(|| {
                     self.error(format!("Undefined variable: {}", target), *span)
                 })?;
-                *target_ty = t_ty;
+                *target_ty = t_ty.clone();
                 self.analyze_expr(index)?;
-                self.analyze_expr(value)?;
+                let val_ty = self.analyze_expr(value)?;
+                if Self::dict_value_error(&t_ty, &val_ty) {
+                    return Err(self.error(
+                        format!("Cannot store '{}' in '{}': dict values must be '{}'", val_ty, target, match &t_ty { QwType::Dict(Some(v)) => v.to_string(), _ => String::new() }),
+                        *span,
+                    ));
+                }
                 Ok(())
             }
             Stmt::FieldAssign {
@@ -624,7 +655,7 @@ impl SemanticAnalyzer {
                             ));
                         }
                     }
-                } else if t_ty == QwType::Dict {
+                } else if matches!(t_ty, QwType::Dict(_)) {
                     self.uses_dict = true;
                     self.analyze_expr(value)?;
                 } else {
@@ -1038,6 +1069,14 @@ impl SemanticAnalyzer {
                 return_ty,
                 body,
             } => {
+                for p in params.iter() {
+                    if p.ty == QwType::Unknown {
+                        return Err(self.error(
+                            format!("Closure parameter '{}' needs a type, e.g. '{}: int'", p.name, p.name),
+                            span,
+                        ));
+                    }
+                }
                 let prev_in_fn = self.in_function;
                 let prev_ret = self.current_fn_return.clone();
                 self.in_function = true;
@@ -1101,7 +1140,7 @@ impl SemanticAnalyzer {
                 for (_, val) in entries {
                     self.analyze_expr(val)?;
                 }
-                QwType::Dict
+                QwType::Dict(None)
             }
             ExprKind::StructInit { name, fields } => {
                 let struct_fields = self.structs.get(name).cloned().ok_or_else(|| {
@@ -1150,7 +1189,7 @@ impl SemanticAnalyzer {
                     QwType::List(inner) => *inner,
                     QwType::Str => QwType::Str,
                     // Dict values are always dynamic (QwValue); reading one is not a fallback.
-                    QwType::Dict => {
+                    QwType::Dict(_) => {
                         self.uses_dict = true;
                         QwType::Dyn
                     }
@@ -1172,7 +1211,7 @@ impl SemanticAnalyzer {
                             span,
                         )
                     })?
-                } else if t_ty == QwType::Dict {
+                } else if matches!(t_ty, QwType::Dict(_)) {
                     self.uses_dict = true;
                     QwType::Dyn
                 } else {

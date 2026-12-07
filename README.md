@@ -3,7 +3,7 @@
 QW is a small, Python-style language that compiles to Rust. You write `.qw` files; the compiler
 type-checks them, generates Rust, and calls `rustc` to produce a native program.
 
-> **Status: early, experimental (v4.1.0).** QW works for small programs and teaching, but it is
+> **Status: early, experimental (v4.2.0).** QW works for small programs and teaching, but it is
 > not production-ready. The known gaps are listed honestly below and in
 > [`KNOW_ISSUE.md`](KNOW_ISSUE.md).
 

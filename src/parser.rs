@@ -268,16 +268,17 @@ impl Parser {
                     "str" | "string" => Ok(QwType::Str),
                     "bool" => Ok(QwType::Bool),
                     "dict" => {
-                        // Optional `dict[K, V]`. Dicts are always string-keyed `QwValue`
-                        // maps, so K and V are parsed for readability but not enforced.
+                        // Optional `dict[K, V]`. Dicts are string/int-keyed `QwValue`
+                        // maps; K is parsed for readability and V is checked on writes.
                         if matches!(self.peek_kind(), TokenKind::LBracket) {
                             self.advance();
                             self.parse_type_name()?;
                             self.expect(&TokenKind::Comma, "Expected ',' between dict key and value types")?;
-                            self.parse_type_name()?;
+                            let value_ty = self.parse_type_name()?;
                             self.expect(&TokenKind::RBracket, "Expected ']' after dict value type")?;
+                            return Ok(QwType::Dict(Some(Box::new(value_ty))));
                         }
-                        Ok(QwType::Dict)
+                        Ok(QwType::Dict(None))
                     }
                     "dyn" => Ok(QwType::Dyn),
                     "void" => Ok(QwType::Void),

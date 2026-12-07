@@ -204,7 +204,8 @@ fn refresh<W: Write>(
     // A half-typed file fails to parse, which would leave the symbol table empty
     // and kill hover/completion at exactly the moment you want them. Keep the
     // previous table in that case (stale beats useless).
-    let table = if table.vars.is_empty()
+    let table = if result.is_err()
+        && table.vars.is_empty()
         && table.fns.is_empty()
         && table.structs.is_empty()
         && table.enums.is_empty()
@@ -770,4 +771,26 @@ fn unescape_json_str(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_valid_empty_file_clears_stale_symbols() {
+        let mut docs = HashMap::new();
+        let mut symbols = HashMap::new();
+        let mut out: Vec<u8> = Vec::new();
+        let uri = "file:///t.qw";
+        refresh(uri, "var a = 1\n".to_string(), "t.qw", false, &mut docs, &mut symbols, &mut out);
+        assert!(!symbols[uri].vars.is_empty());
+        // Valid but empty: the old symbols must go away.
+        refresh(uri, "".to_string(), "t.qw", false, &mut docs, &mut symbols, &mut out);
+        assert!(symbols[uri].vars.is_empty());
+        // A broken file keeps the last good symbols (stale beats useless).
+        refresh(uri, "var a = 1\n".to_string(), "t.qw", false, &mut docs, &mut symbols, &mut out);
+        refresh(uri, "var = =\n".to_string(), "t.qw", false, &mut docs, &mut symbols, &mut out);
+        assert!(!symbols[uri].vars.is_empty());
+    }
 }

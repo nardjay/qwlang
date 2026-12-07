@@ -838,3 +838,26 @@ fn test_private_module_fn_is_hidden_from_importers() {
     // Public functions still work, and so do private calls inside the module.
     assert!(file_of("main_c.qw", "import util\nsay util.open_api(1)\nsay util.hidden(1)\n").is_ok());
 }
+
+#[test]
+fn test_dict_value_type_is_checked() {
+    // D6: `dict[str, int]` rejects a wrong literal value and a wrong later write.
+    let bad_literal = "var d: dict[str, int] = {\"a\": \"x\"}\n";
+    assert!(qw::check_source(bad_literal, "t.qw", false).is_err());
+    let bad_write = "var e: dict[str, int] = {\"a\": 1}\ne[\"k\"] = \"bad\"\n";
+    let err = qw::check_source(bad_write, "t.qw", false).unwrap_err();
+    assert!(err.to_string().contains("dict values must be 'int'"), "{}", err);
+    // Correct values, and untyped dicts, still pass.
+    let good = "var e: dict[str, int] = {\"a\": 1}\ne[\"k\"] = 2\nvar g = {\"q\": 5}\ng[\"r\"] = \"any\"\n";
+    assert!(qw::check_source(good, "t.qw", false).is_ok());
+}
+
+#[test]
+fn test_untyped_closure_param_is_a_semantic_error() {
+    // Previously this reached rustc and failed with E0282.
+    let src = "var sq = fn(x) -> int\n    return x * x\nend\nsay sq(3)\n";
+    let err = qw::check_source(src, "t.qw", false).unwrap_err();
+    assert!(err.to_string().contains("Closure parameter 'x' needs a type"), "{}", err);
+    let typed = "var sq = fn(x: int) -> int\n    return x * x\nend\n";
+    assert!(qw::check_source(typed, "t.qw", false).is_ok());
+}

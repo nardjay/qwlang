@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.2.0
+
+### Changed
+- `dict[str, V]` now enforces `V` on literals and `d[k] = v` writes. Code that stored other types in a typed dict will now fail to compile.
+
+### Fixed
+- Dict value types: `dict[str, int]` rejects wrong literal values and wrong `d[k] = v` writes (D6).
+- Untyped closure parameters (`fn(x)`) now give a clear error instead of a rustc E0282 failure (N2).
+- LSP keeps the previous symbols only while a file is broken; a valid empty file clears them (D4).
+- `qw new` name validation is listed as D5 (covered by C1).
+
 ## v4.1.0
 
 ### Added
