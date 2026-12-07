@@ -232,11 +232,28 @@ impl Parser {
         Ok(Stmt::Throw { expr, span })
     }
 
+    /// `shapes.Pt` (a type from an imported module) becomes `shapes__Pt`,
+    /// the name the module's struct was given when it was imported.
+    fn join_qualified_name(&mut self, first: String) -> String {
+        let mut name = first;
+        while matches!(self.peek_kind(), TokenKind::Dot) {
+            let part = match self.tokens.get(self.pos + 1).map(|t| t.kind.clone()) {
+                Some(TokenKind::Ident(part)) => part,
+                _ => break,
+            };
+            self.advance();
+            self.advance();
+            name = format!("{}__{}", name, part);
+        }
+        name
+    }
+
     fn parse_type_name(&mut self) -> Result<QwType, QwError> {
         let span = self.current_span();
         match self.peek_kind().clone() {
-            TokenKind::Ident(name) => {
+            TokenKind::Ident(first) => {
                 self.advance();
+                let name = self.join_qualified_name(first);
                 match name.as_str() {
                     "int" => Ok(QwType::Int),
                     "float" | "decimal" => Ok(QwType::Float),
@@ -971,8 +988,17 @@ impl Parser {
                     span,
                 ))
             }
-            TokenKind::Ident(name) => {
+            TokenKind::Ident(first) => {
                 self.advance();
+                // `shapes.Pt { ... }`: a struct literal from an imported module.
+                let qualified = matches!(self.peek_kind(), TokenKind::Dot)
+                    && matches!(self.tokens.get(self.pos + 1).map(|t| &t.kind), Some(TokenKind::Ident(_)))
+                    && matches!(self.tokens.get(self.pos + 2).map(|t| &t.kind), Some(TokenKind::LBrace));
+                let name = if qualified {
+                    self.join_qualified_name(first)
+                } else {
+                    first
+                };
                 if matches!(self.peek_kind(), TokenKind::LBrace) {
                     self.advance();
                     self.skip_newlines();

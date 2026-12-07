@@ -6,6 +6,7 @@ use crate::ast::{Expr, ExprKind, InterpPart, MatchPattern, Program, Stmt};
 use crate::error::{ErrorCategory, QwError};
 use crate::lexer::Lexer;
 use crate::parser::Parser;
+use crate::types::QwType;
 
 pub fn resolve_imports(program: Program, entry_file: &str) -> Result<Program, QwError> {
     resolve_imports_warn(program, entry_file).map(|(p, _)| p)
@@ -92,6 +93,10 @@ fn collect_statements(
     user_mods: &mut HashSet<String>,
     warnings: &mut Vec<String>,
 ) -> Result<(), QwError> {
+    let mut stmts = stmts;
+    if let Some(ns) = module_ns {
+        rename_local_types(&mut stmts, ns);
+    }
     for stmt in stmts {
         match stmt {
             Stmt::Import { ref module, span } => {
@@ -545,6 +550,87 @@ fn rewrite_module_refs(stmts: &mut [Stmt], mods: &HashSet<String>) {
             }
         },
     );
+}
+
+/// Gives a module's own struct and enum names their namespaced form (`Pt` ->
+/// `shapes__Pt`) everywhere the module uses them: type annotations, struct
+/// literals, enum variants, and match patterns.
+fn rename_local_types(stmts: &mut [Stmt], ns: &str) {
+    let local: HashSet<String> = stmts
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::StructDecl { name, .. } | Stmt::EnumDecl { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    if local.is_empty() {
+        return;
+    }
+    let fix_name = |n: &mut String| {
+        if local.contains(n.as_str()) {
+            *n = format!("{}__{}", ns, n);
+        }
+    };
+    walk_stmts(
+        stmts,
+        &mut |s: &mut Stmt| match s {
+            Stmt::VarDecl { declared_ty: Some(t), .. } => rename_ty(t, &local, ns),
+            Stmt::ConstDecl { ty, .. } => rename_ty(ty, &local, ns),
+            Stmt::Assign { target_ty, .. } | Stmt::IndexAssign { target_ty, .. } | Stmt::FieldAssign { target_ty, .. } => {
+                rename_ty(target_ty, &local, ns)
+            }
+            Stmt::For { var_ty, .. } => rename_ty(var_ty, &local, ns),
+            Stmt::TryCatch { enclosing_return_ty, .. } => rename_ty(enclosing_return_ty, &local, ns),
+            Stmt::StructDecl { fields, .. } => fields.iter_mut().for_each(|f| rename_ty(&mut f.ty, &local, ns)),
+            Stmt::EnumDecl { variants, .. } => variants
+                .iter_mut()
+                .flat_map(|v| v.payload_tys.iter_mut())
+                .for_each(|t| rename_ty(t, &local, ns)),
+            Stmt::FnDecl { params, return_ty, .. } => {
+                params.iter_mut().for_each(|p| rename_ty(&mut p.ty, &local, ns));
+                rename_ty(return_ty, &local, ns);
+            }
+            Stmt::Match { cases, .. } => {
+                for c in cases.iter_mut() {
+                    if let MatchPattern::Enum { enum_name, .. } = &mut c.pattern {
+                        fix_name(enum_name);
+                    }
+                }
+            }
+            _ => {}
+        },
+        &mut |e: &mut Expr| match &mut e.kind {
+            ExprKind::StructInit { name, .. } => fix_name(name),
+            ExprKind::EnumVariant { enum_name, .. } => fix_name(enum_name),
+            ExprKind::ModuleCall { module, .. } => fix_name(module),
+            ExprKind::Field { target, .. } => {
+                if let ExprKind::Ident(n) = &mut target.kind {
+                    fix_name(n);
+                }
+            }
+            ExprKind::Closure { params, return_ty, .. } => {
+                params.iter_mut().for_each(|p| rename_ty(&mut p.ty, &local, ns));
+                rename_ty(return_ty, &local, ns);
+            }
+            _ => {}
+        },
+    );
+}
+
+fn rename_ty(t: &mut QwType, local: &HashSet<String>, ns: &str) {
+    match t {
+        QwType::Struct(n) | QwType::Enum(n) => {
+            if local.contains(n.as_str()) {
+                *n = format!("{}__{}", ns, n);
+            }
+        }
+        QwType::List(inner) | QwType::Task(inner) => rename_ty(inner, local, ns),
+        QwType::Fn(params, ret) => {
+            params.iter_mut().for_each(|p| rename_ty(p, local, ns));
+            rename_ty(ret, local, ns);
+        }
+        _ => {}
+    }
 }
 
 /// Standard library modules, embedded in the qw binary (see std/*.qw).

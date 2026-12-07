@@ -409,6 +409,15 @@ impl SemanticAnalyzer {
         self.uses_dyn = false;
         self.uses_dict = false;
         self.loop_depth = 0;
+        // An untyped `list` parameter becomes Vec<QwValue>, which needs the dynamic runtime.
+        // Mark it so the runtime is emitted. This is not a strict-mode fallback.
+        for stmt in &program.statements {
+            if let Stmt::FnDecl { params, .. } = stmt {
+                if params.iter().any(|p| matches!(&p.ty, QwType::List(inner) if **inner == QwType::Dyn)) {
+                    self.uses_dict = true;
+                }
+            }
+        }
         for stmt in &mut program.statements {
             self.analyze_stmt(stmt)?;
         }

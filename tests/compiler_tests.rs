@@ -707,6 +707,18 @@ fn test_multi_file_dotted_import_and_module_vars() {
 }
 
 #[test]
+fn test_imported_struct_and_enum_types_work() {
+    let dir = env::temp_dir().join("qw_test_imported_types");
+    let _ = fs::create_dir_all(&dir);
+    fs::write(dir.join("shapes.qw"), "struct Pt\n    x: int\n    y: int\nend\nenum Color\n    Red\n    Green\nend\nfn origin() -> Pt\n    return Pt { x: 0, y: 0 }\nend\n").unwrap();
+    let main = dir.join("main.qw");
+    let src = "import shapes\nvar p: shapes.Pt = shapes.origin()\nvar q = shapes.Pt { x: 5, y: 2 }\nsay q.y\nvar c = shapes.Color.Green\nmatch c\ncase shapes.Color.Red\n    say \"r\"\ncase shapes.Color.Green\n    say \"g\"\nend\n";
+    fs::write(&main, src).unwrap();
+    let res = check_source(src, main.to_str().unwrap(), true);
+    assert!(res.is_ok(), "check failed: {:?}", res.err().map(|e| e.to_string()));
+}
+
+#[test]
 fn test_import_clash_and_cycle_warnings() {
     use qw::modules::resolve_imports_warn;
     use qw::parser::Parser;
@@ -725,4 +737,63 @@ fn test_import_clash_and_cycle_warnings() {
     assert!(warnings.iter().any(|w| w.contains("'greet' is defined in main.qw and in module 'util'")), "{:?}", warnings);
     assert!(warnings.iter().any(|w| w.contains("'greet' is defined in modules")), "{:?}", warnings);
     assert!(warnings.iter().any(|w| w.contains("import cycle: util.qw -> other.qw -> util.qw")), "{:?}", warnings);
+}
+
+#[test]
+fn test_float_math_on_literals_builds() {
+    let out = run_e2e("say floor(2.7)\nsay sqrt(16.0)\nsay abs(-3.5)\nsay ceil(2.1)\n", "float_literal_math");
+    assert_eq!(out, "2\n4\n3.5\n3\n");
+}
+
+#[test]
+fn test_untyped_list_param_builds() {
+    let src = "fn total(xs: list) -> int\n    var t = 0\n    for x in xs\n        t = t + 1\n    end\n    return t\nend\nvar nums = [4, 5]\nsay total([1, 2, 3])\nsay total(nums)\nsay total([\"a\"])\n";
+    let out = run_e2e(src, "untyped_list_param");
+    assert_eq!(out, "3\n2\n1\n");
+    assert!(check_source(src, "untyped_list_param.qw", true).is_ok());
+}
+
+#[test]
+fn test_new_project_refuses_overwrite_and_bad_names() {
+    use qw::cargo_bridge::{create_project_in, validate_project_name};
+    let base = env::temp_dir().join("qw_test_new_project");
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(base.join("exist")).unwrap();
+    fs::write(base.join("exist").join("main.qw"), "say \"precious\"\n").unwrap();
+
+    let err = create_project_in(&base, "exist").expect_err("must not overwrite main.qw");
+    assert!(err.to_string().contains("already has a QW project"));
+    assert_eq!(fs::read_to_string(base.join("exist").join("main.qw")).unwrap(), "say \"precious\"\n");
+
+    for bad in ["../escape", "a/b", "x\"y", "", "1abc", "my app"] {
+        assert!(validate_project_name(bad).is_err(), "should reject {:?}", bad);
+    }
+    assert!(validate_project_name("my-app_2").is_ok());
+
+    create_project_in(&base, "fresh").expect("fresh name should work");
+    assert!(base.join("fresh").join("main.qw").exists());
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn test_signature_help_counts_only_own_commas() {
+    use qw::lsp::signature_help;
+    let src = "fn area(w: int, h: int) -> int\n    return w * h\nend\nfn pair(a: int, b: int) -> int\n    return a + b\nend\nsay area(pair(1, 2), 3)\n";
+    let (_, table) = qw::check_with_symbols(src, "sig.qw", false);
+    // cursor after `area(pair(1, 2), ` -> the active parameter is `h` (index 1), not 2
+    let text = "say area(pair(1, 2), ";
+    let out = signature_help(text, 0, text.len(), &table).expect("signature for area");
+    assert!(out.contains("\"activeParameter\":1"), "wrong active parameter: {}", out);
+    // cursor inside the nested call `pair(1, ` -> active parameter is `b` (index 1)
+    let text2 = "say area(pair(1, ";
+    let out2 = signature_help(text2, 0, text2.len(), &table).expect("signature for pair");
+    assert!(out2.contains("\"activeParameter\":1"), "wrong active parameter: {}", out2);
+}
+
+#[test]
+fn test_uri_percent_decoding() {
+    use qw::lsp::percent_decode;
+    assert_eq!(percent_decode("my%20dir/a.qw"), "my dir/a.qw");
+    assert_eq!(percent_decode("caf%C3%A9.qw"), "café.qw");
+    assert_eq!(percent_decode("bad%ZZ%2"), "bad%ZZ%2");
 }

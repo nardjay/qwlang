@@ -4,8 +4,46 @@ use std::process::Command;
 
 use crate::error::{ErrorCategory, QwError};
 
+/// Checks that `name` is a single, safe folder and package name: letters, digits,
+/// `-` and `_`, starting with a letter, at most 64 characters.
+pub fn validate_project_name(name: &str) -> Result<(), QwError> {
+    let ok_start = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic());
+    let ok_rest = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !ok_start || !ok_rest || name.len() > 64 {
+        return Err(QwError::new(
+            ErrorCategory::Io,
+            format!(
+                "Invalid project name '{}'. Use one folder name: letters, digits, '-' or '_', starting with a letter.",
+                name
+            ),
+            name,
+            0,
+            0,
+        ));
+    }
+    Ok(())
+}
+
 pub fn create_new_project(name: &str) -> Result<(), QwError> {
-    let dir = Path::new(name);
+    create_project_in(Path::new("."), name)
+}
+
+/// Creates `base/name`. Refuses to overwrite an existing project.
+pub fn create_project_in(base: &Path, name: &str) -> Result<(), QwError> {
+    validate_project_name(name)?;
+    let dir = base.join(name);
+    if dir.join("qw.toml").exists() || dir.join("main.qw").exists() {
+        return Err(QwError::new(
+            ErrorCategory::Io,
+            format!(
+                "'{}' already has a QW project (qw.toml or main.qw). Choose another name or delete it first.",
+                name
+            ),
+            name,
+            0,
+            0,
+        ));
+    }
     fs::create_dir_all(dir.join("modules")).map_err(|e| {
         QwError::new(
             ErrorCategory::Io,

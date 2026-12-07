@@ -14,6 +14,12 @@
 - **Tests**: 18 integration tests in `tests/compiler_tests.rs`, including LSP JSON-RPC checks (`cargo test --test compiler_tests`).
 
 ### Fixed
+- **`qw new` overwrote projects**: refuses to write into a folder that already has `main.qw` or `qw.toml`, and rejects names that are not one plain folder name (`../x`, `x"y`). Name rules are in `validate_project_name` (`src/cargo_bridge.rs`).
+- **Imported structs and enums**: `shapes.Pt` works as a type, in struct literals (`shapes.Pt { x: 1 }`), and in `shapes.Color.Red` / `case` patterns. Module types are namespaced internally (`shapes__Pt`) (`src/parser.rs`, `src/modules.rs`).
+- **Float math on literals**: `floor(2.7)`, `ceil`, `abs`, `sqrt`, `sin`, `cos` now build (`src/codegen.rs`).
+- **Untyped `list` parameters**: `fn f(xs: list)` now builds; typed list arguments are converted at the call site (`src/codegen.rs`, `src/semantic.rs`).
+- **Signature help**: commas inside nested calls or literals no longer move the active parameter (`src/lsp.rs`).
+- **URI decoding**: every `%XX` escape is decoded, not only `%20` (`src/lsp.rs`).
 - **Import warnings**: `qw check`, `qw run`, and `qw build` now warn when a module function's bare name clashes with a function in the main file or another module (the main file's version wins for bare calls). Import cycles that don't reach the main file print a warning but still run. A cycle back into the main file is a hard error with a clear message (`src/modules.rs`, `src/lib.rs`).
 - **`http_get` / `http_post` against real servers**: requests used bare line feeds (servers answered `400 Bad Request`) and the header/body split looked only for `\n\n`, so headers leaked into the returned text. Requests now use CRLF with HTTP/1.0, the body is split on `\r\n\r\n`, and chunked responses are decoded (`src/runtime.rs`).
 - **Dotted imports for your own files**: `import lib.helpers` loads `lib/helpers.qw` (namespace is `helpers`). Previously it failed with "Could not find module".

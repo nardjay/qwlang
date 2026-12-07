@@ -472,7 +472,7 @@ fn param_names(sig: &str) -> Vec<String> {
 }
 
 /// Signature help for the innermost call whose `(` is still open at the cursor.
-fn signature_help(text: &str, line: usize, col: usize, table: &SymbolTable) -> Option<String> {
+pub fn signature_help(text: &str, line: usize, col: usize, table: &SymbolTable) -> Option<String> {
     let before = line_prefix(text, line, col);
     let mut depth = 0usize;
     let mut paren: Option<usize> = None;
@@ -508,7 +508,17 @@ fn signature_help(text: &str, line: usize, col: usize, table: &SymbolTable) -> O
         None => (table.fns.get(&name).cloned()?, None),
     };
     let params = param_names(&sig);
-    let active = before[p + 1..].matches(',').count();
+    // Count only commas that belong to this call, not to nested calls or literals.
+    let mut nest = 0usize;
+    let mut active = 0usize;
+    for ch in before[p + 1..].chars() {
+        match ch {
+            '(' | '[' | '{' => nest += 1,
+            ')' | ']' | '}' => nest = nest.saturating_sub(1),
+            ',' if nest == 0 => active += 1,
+            _ => {}
+        }
+    }
 
     let mut out = String::from(r#"{"signatures":[{"label":"#);
     out.push_str(&escape_json_str(&sig));
@@ -609,9 +619,29 @@ fn send<W: Write>(w: &mut W, body: &str) {
     let _ = w.flush();
 }
 
+/// Decode `%XX` escapes (UTF-8 bytes) in a URI path, e.g. `%20` -> space.
+pub fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+            if let Ok(v) = u8::from_str_radix(hex, 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn uri_to_path(uri: &str) -> String {
     let stripped = uri.strip_prefix("file://").unwrap_or(uri);
-    let decoded = stripped.replace("%20", " ");
+    let decoded = percent_decode(stripped);
     if cfg!(windows) {
         decoded.trim_start_matches('/').to_string()
     } else {
