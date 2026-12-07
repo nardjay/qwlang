@@ -1,0 +1,14 @@
+# Closure returning closure test
+
+fn make_adder(base: int) -> fn(int) -> int
+    return fn(x: int) -> int
+        return x + base
+    end
+end
+
+var add5 = make_adder(5)
+var result = add5(3)
+say "make_adder(5)(3) = {result}"
+say "hello world"
+var name = "jaynard"
+say "hello {name}"

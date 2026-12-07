@@ -1,0 +1,695 @@
+use std::env;
+use std::fs;
+use std::process::Command;
+
+use qw::error::ErrorCategory;
+use qw::fmt::format_qw;
+use qw::lexer::Lexer;
+use qw::token::TokenKind;
+use qw::{check_source, compile_to_rust, compile_to_rust_os};
+
+fn run_e2e(qw_source: &str, test_name: &str) -> String {
+    let rust_code = compile_to_rust(qw_source, &format!("{}.qw", test_name), false)
+        .expect("QW compilation to Rust should succeed");
+
+    let tmp_dir = env::temp_dir().join(format!("qw_test_{}", test_name));
+    let _ = fs::create_dir_all(&tmp_dir);
+    let rs_path = tmp_dir.join("main.rs");
+    let bin_path = tmp_dir.join(if cfg!(windows) { "main.exe" } else { "main_bin" });
+    fs::write(&rs_path, rust_code).expect("write rs");
+
+    let compile = Command::new("rustc")
+        .arg(&rs_path)
+        .arg("-o")
+        .arg(&bin_path)
+        .output()
+        .expect("rustc must be installed to run e2e tests");
+    assert!(
+        compile.status.success(),
+        "rustc failed:\n{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+
+    let out = Command::new(&bin_path).output().expect("execute binary");
+    assert!(
+        out.status.success(),
+        "binary exited with error:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+#[test]
+fn test_lexer_numbers_strings_comments_and_spans() {
+    let src = "# comment\nvar x = 42\nvar y = 3.14\nsay 'hi'\nsay `ok`\n";
+    let mut lexer = Lexer::new(src, "lex.qw");
+    let tokens = lexer.tokenize().expect("lexing should succeed");
+    assert!(tokens.iter().any(|t| t.kind == TokenKind::Int(42)));
+    assert!(tokens.iter().any(|t| t.kind == TokenKind::Float(3.14)));
+    assert!(tokens.iter().any(|t| t.kind == TokenKind::Str("hi".to_string())));
+    assert!(tokens.iter().any(|t| t.kind == TokenKind::Str("ok".to_string())));
+}
+
+#[test]
+fn test_empty_list_normal_and_strict() {
+    let src = "var items = []\nsay len(items)\n";
+    let rust = compile_to_rust(src, "empty.qw", false).expect("non-strict should compile");
+    assert!(rust.contains("enum QwValue"));
+
+    let err = check_source(src, "empty.qw", true).expect_err("strict mode must reject untyped []");
+    assert_eq!(err.category, ErrorCategory::Semantic);
+
+    let typed_src = "var items: list[int] = []\npush(items, 10)\nsay len(items)\n";
+    let strict_rust = compile_to_rust(typed_src, "typed_empty.qw", true).expect("typed [] should pass strict");
+    assert!(!strict_rust.contains("enum QwValue"));
+}
+
+#[test]
+fn test_return_path_analysis() {
+    let bad = r#"
+fn check(x: int)
+    if x > 0
+        return x
+    end
+end
+"#;
+    let err = check_source(bad, "ret.qw", false).expect_err("missing else return must fail");
+    assert_eq!(err.category, ErrorCategory::Semantic);
+
+    let good = r#"
+fn check(x: int) -> int
+    if x > 0
+        return x
+    else
+        return 0
+    end
+end
+"#;
+    check_source(good, "ret_ok.qw", true).expect("exhaustive return paths must pass");
+}
+
+#[test]
+fn test_scoped_var_unified_no_cross_function_leak() {
+    let src = r#"
+fn helper()
+    var x = 10
+    x = "dyn_here"
+    say x
+end
+
+fn main_typed() -> int
+    var x = 42
+    return x
+end
+"#;
+    let rust = compile_to_rust(src, "scope.qw", false).expect("compile should succeed");
+    assert!(rust.contains("fn qw_fn_main_typed() -> i64"));
+}
+
+#[test]
+fn test_rust_reserved_keywords_in_struct_and_enum() {
+    let src = r#"
+enum Kind
+    type
+    match
+    async
+end
+
+struct Node
+    type: str
+    ref: int
+    loop: bool
+    move: Kind
+end
+
+var n = Node { type: "root", ref: 1, loop: true, move: Kind.async }
+say n.type
+"#;
+    let rust = compile_to_rust(src, "kw.qw", true).expect("keywords should be safely escaped");
+    assert!(rust.contains("pub qw_f_type: String"));
+    assert!(rust.contains("QwV_async"));
+}
+
+#[test]
+fn test_safe_list_index_and_dict_compound_assign() {
+    let src = r#"
+var nums = [10, 20, 30]
+nums[1] += 5
+say nums[1]
+
+var d = { score: 10 }
+d.score += 15
+say d.score
+"#;
+    let rust = compile_to_rust(src, "assign.qw", false).expect("compile should succeed");
+    assert!(rust.contains("qw_list_set(&mut qw_v_nums"));
+    assert!(rust.contains("qw_v_d.insert(\"score\".to_string()"));
+}
+
+#[test]
+fn test_formatter_match_case_idempotent() {
+    let raw = "match x\ncase 1\nsay \"one\"\ncase 2\nsay \"two\"\nelse\nsay \"other\"\nend\n";
+    let first = format_qw(raw);
+    let second = format_qw(&first);
+    assert_eq!(first, second);
+    assert!(first.contains("match x\n    case 1\n        say \"one\"\n"));
+}
+
+#[test]
+fn test_e2e_fibonacci_and_spawn() {
+    let src = r#"
+fn fib(n: int) -> int
+    if n <= 1
+        return n
+    end
+    return fib(n - 1) + fib(n - 2)
+end
+
+var t = spawn fib(10)
+say join_task(t)
+"#;
+    let out = run_e2e(src, "e2e_fib");
+    assert_eq!(out.trim(), "55");
+}
+
+#[test]
+fn test_formatter_enum_variants_are_not_block_openers() {
+    let raw = "enum Kind\ntype\nmatch\nif\ncase\nasync\nend\n\nvar k = Kind.async\nsay k\n";
+    let first = format_qw(raw);
+    assert_eq!(
+        first,
+        "enum Kind\n    type\n    match\n    if\n    case\n    async\nend\n\nvar k = Kind.async\nsay k\n",
+        "enum variants named after keywords must stay at body indentation"
+    );
+    assert_eq!(first, format_qw(&first), "formatting must be idempotent");
+}
+
+#[test]
+fn test_formatter_closure_argument_indentation() {
+    let raw = "var f = apply_twice(5, fn(x: int) -> int\nreturn x * 2\nend)\nsay f\n";
+    let first = format_qw(raw);
+    assert_eq!(
+        first,
+        "var f = apply_twice(5, fn(x: int) -> int\n    return x * 2\nend)\nsay f\n",
+        "`end)` must close the closure block"
+    );
+    assert_eq!(first, format_qw(&first), "formatting must be idempotent");
+}
+
+#[test]
+fn test_closure_variable_call_uses_var_prefix() {
+    let src = r#"
+fn apply_twice(val: int, func) -> int
+    return func(func(val))
+end
+
+var res = apply_twice(5, fn(x: int) -> int
+    return x * 2
+end)
+say res
+"#;
+    let rust = compile_to_rust(src, "closure.qw", false).expect("closure call should compile");
+    assert!(
+        rust.contains("qw_v_func(qw_v_func("),
+        "calling a closure parameter must use the variable, got:\n{}",
+        rust
+    );
+    assert!(!rust.contains("qw_fn_func("), "must not emit a function call for a closure variable");
+    assert_eq!(run_e2e(src, "e2e_closure").trim(), "20");
+}
+
+#[test]
+fn test_enum_display_strips_internal_prefix() {
+    let src = r#"
+enum Kind
+    type
+    match
+    async
+end
+
+var k = Kind.async
+say k
+say "kind = {k}"
+"#;
+    let rust = compile_to_rust(src, "enum_display.qw", true).expect("enum compile should succeed");
+    assert!(rust.contains("impl std::fmt::Display for qw_e_Kind"));
+    let out = run_e2e(src, "e2e_enum_display");
+    assert_eq!(out.trim(), "async\nkind = async");
+}
+
+#[test]
+fn test_range_loops_and_const_and_http_post() {
+    let src = r#"
+const LIMIT = 5
+var sum = 0
+for i in 0..LIMIT
+    sum += i
+end
+for j in 1..=3
+    sum += j
+end
+say sum
+var resp = http_post("http://127.0.0.1:8080/api", "hello")
+say resp
+"#;
+    let rust = compile_to_rust(src, "v4.qw", true).expect("strict v4 compile should succeed");
+    assert!(rust.contains("let qw_v_LIMIT: i64 = 5;"));
+    assert!(rust.contains("for qw_v_i in (0..qw_v_LIMIT)"));
+    assert!(rust.contains("for qw_v_j in (1..=3)"));
+    assert!(rust.contains("qw_http_post("));
+}
+
+#[test]
+fn test_function_type_annotations_and_closure_returning_closure() {
+    let src = r#"
+fn make_adder(base: int) -> fn(int) -> int
+    return fn(x: int) -> int
+        return x + base
+    end
+end
+
+var add5 = make_adder(5)
+say add5(3)
+"#;
+    let rust = compile_to_rust(src, "fnty.qw", true)
+        .expect("function type annotations must compile in strict mode");
+    assert!(
+        rust.contains("fn qw_fn_make_adder(mut qw_v_base: i64) -> impl Fn(i64) -> i64"),
+        "the `fn(int) -> int` return type must become `impl Fn(i64) -> i64`, got:\n{}",
+        rust
+    );
+    assert_eq!(run_e2e(src, "e2e_fnty").trim(), "8");
+}
+
+#[test]
+fn test_closure_stored_in_local_variable_is_callable() {
+    let src = r#"
+fn apply_twice() -> int
+    var f = fn(z: int) -> int
+        return z * 2
+    end
+    return f(f(3))
+end
+
+say apply_twice()
+"#;
+    let rust = compile_to_rust(src, "local_closure.qw", true)
+        .expect("a closure bound to a local variable must compile");
+    assert!(
+        rust.contains("qw_v_f(qw_v_f("),
+        "calling a local closure must use the variable prefix, got:\n{}",
+        rust
+    );
+    assert_eq!(run_e2e(src, "e2e_local_closure").trim(), "12");
+}
+
+#[test]
+fn test_os_freestanding_codegen() {
+    let src = r#"
+fn kernel_main() -> int
+    say "QW kernel booted"
+    var count = 0
+    while count < 3
+        say "tick {count}"
+        count = count + 1
+    end
+    return 0
+end
+
+var status = kernel_main()
+say "status {status}"
+"#;
+    let rust = compile_to_rust_os(src, "kernel.qw", true)
+        .expect("--os codegen must succeed in strict mode");
+
+    // Freestanding markers.
+    for expected in [
+        "#![no_std]",
+        "#![no_main]",
+        "#[panic_handler]",
+        "fn _start() -> !",
+        "struct Uart",
+        "fn qw_kernel_print",
+        "fn qw_kernel_fmt",
+    ] {
+        assert!(
+            rust.contains(expected),
+            "--os output must contain `{}`, got:\n{}",
+            expected,
+            rust
+        );
+    }
+    // The kernel must NOT use std-only println!.
+    assert!(
+        !rust.contains("println!"),
+        "--os output must not use std println!, got:\n{}",
+        rust
+    );
+
+    // The emitted code must compile as a freestanding staticlib.
+    let tmp_dir = env::temp_dir().join("qw_test_os_kernel");
+    let _ = fs::create_dir_all(&tmp_dir);
+    let rs_path = tmp_dir.join("kernel.rs");
+    let lib_path = tmp_dir.join("libkernel.a");
+    fs::write(&rs_path, &rust).expect("write kernel.rs");
+
+    let compile = Command::new("rustc")
+        .arg(&rs_path)
+        .arg("--crate-type")
+        .arg("staticlib")
+        .arg("--edition")
+        .arg("2021")
+        .arg("-C")
+        .arg("panic=abort")
+        .arg("-o")
+        .arg(&lib_path)
+        .output()
+        .expect("rustc must be installed to run --os tests");
+    assert!(
+        compile.status.success(),
+        "rustc failed to compile --os output:\n{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+}
+
+#[test]
+fn test_lsp_hover_completion_and_diagnostics() {
+    use std::io::Write as _;
+    use std::process::{Command as ProcCommand, Stdio};
+
+    let good_uri = "file:///tmp/qw_lsp_good.qw";
+    let bad_uri = "file:///tmp/qw_lsp_bad.qw";
+
+    let good = "var total = 0\nfn area(w: int, h: int) -> int\n    return w * h\nend\nvar box = area(2, 3)\nsay box\n";
+    let bad = "say missing_thing\n";
+
+    fn frame(body: &str) -> String {
+        format!("Content-Length: {}\r\n\r\n{}", body.as_bytes().len(), body)
+    }
+
+    let stream = format!(
+        "{}{}{}{}{}{}{}{}",
+        frame(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{},"initializationOptions":{"strict":false}}}"#),
+        frame(&format!(r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"qw","version":1,"text":"{}"}}}}}}"#, good_uri, good)),
+        frame(&format!(r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"qw","version":1,"text":"{}"}}}}}}"#, bad_uri, bad)),
+        // hover over `box` (line 4, character 5)
+        frame(&format!(r#"{{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{{"textDocument":{{"uri":"{}"}},"position":{{"line":4,"character":5}}}}}}"#, good_uri)),
+        // hover over `area` (line 1, character 4)
+        frame(&format!(r#"{{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{{"textDocument":{{"uri":"{}"}},"position":{{"line":1,"character":4}}}}}}"#, good_uri)),
+        // completion at the top of the file
+        frame(&format!(r#"{{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{{"textDocument":{{"uri":"{}"}},"position":{{"line":0,"character":0}}}}}}"#, good_uri)),
+        // signature help inside `area(2, |` -> second parameter active
+        frame(&format!(
+            r#"{{"jsonrpc":"2.0","id":5,"method":"textDocument/signatureHelp","params":{{"textDocument":{{"uri":"{}"}},"position":{{"line":4,"character":18}}}}}}"#,
+            good_uri
+        )),
+        frame(r#"{"jsonrpc":"2.0","id":9,"method":"shutdown"}"#),
+    );
+
+    let mut child = ProcCommand::new(env!("CARGO_BIN_EXE_qw"))
+        .arg("lsp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("qw lsp must start");
+    child
+        .stdin
+        .as_mut()
+        .expect("stdin")
+        .write_all(stream.as_bytes())
+        .expect("write requests");
+    drop(child.stdin.take());
+    let out = child.wait_with_output().expect("qw lsp should exit after shutdown");
+    let all = String::from_utf8_lossy(&out.stdout).to_string();
+
+    assert!(
+        all.contains(r#""hoverProvider":true"#),
+        "initialize must advertise hover:\n{}",
+        all
+    );
+    assert!(
+        all.contains(r#""completionProvider""#),
+        "initialize must advertise completion:\n{}",
+        all
+    );
+
+    // Diagnostics: clean file -> empty array, broken file -> the real message.
+    assert!(
+        all.contains(r#""diagnostics":[]"#),
+        "valid document must publish zero diagnostics:\n{}",
+        all
+    );
+    assert!(
+        all.contains("Undefined variable: missing_thing"),
+        "broken document must publish a diagnostic:\n{}",
+        all
+    );
+
+    // Hover: inferred variable type and function signature.
+    assert!(
+        all.contains("var box: int"),
+        "hover on an inferred variable must show its type:\n{}",
+        all
+    );
+    assert!(
+        all.contains("fn area(int, int) -> int"),
+        "hover on a function must show its signature:\n{}",
+        all
+    );
+
+    // Completion: user function + a builtin + a keyword all present.
+    assert!(all.contains(r#""label":"area""#), "completion must include user fns:\n{}", all);
+    assert!(all.contains(r#""label":"http_get""#), "completion must include builtins:\n{}", all);
+    assert!(
+        all.contains(r#""label":"struct""#),
+        "completion must include keywords:\n{}",
+        all
+    );
+    // Builtins must arrive with their signature plus the runtime caveat documented.
+    assert!(
+        all.contains(r#""label":"json_encode""#)
+            && all.contains(r#""detail":"json_encode(value) -> str""#),
+        "builtins must carry signatures:\n{}",
+        all
+    );
+    assert!(
+        all.contains("Returns null when stdin"),
+        "builtin docs must describe runtime behaviour:\n{}",
+        all
+    );
+
+// Signature help must activate inside an open call with the right parameter.
+    assert!(
+        all.contains(r#""activeParameter":1"#) && all.contains("fn area(int, int) -> int"),
+        "signatureHelp must report the active parameter:\n{}",
+        all
+    );
+
+    // Every emitted frame must be well-formed JSON. Hand-rolling the check keeps
+    // the crate dependency-free; it exists because a lost `]` in a format string
+    // once made diagnostics silently unparseable on the client.
+    for frame in all.split("Content-Length:").skip(1) {
+        let body = match frame.find("\r\n\r\n") {
+            Some(i) => &frame[i + 4..],
+            None => continue,
+        };
+        assert!(
+            json_is_well_formed(body.trim()),
+            "server emitted malformed JSON:\n{}",
+            body.trim()
+        );
+    }
+}
+
+#[test]
+fn test_lsp_completion_survives_unparsable_edit() {
+    use std::io::Write as _;
+    use std::process::{Command as ProcCommand, Stdio};
+
+    let uri = "file:///tmp/qw_lsp_partial.qw";
+    fn frame(body: &str) -> String {
+        format!(
+            "Content-Length: {}\r\n\r\n{}",
+            body.as_bytes().len(),
+            body
+        )
+    }
+    // The JSON text field needs double escaping: the Rust string must contain
+    // a literal backslash-n and backslash-quote so the wire payload is JSON.
+    let q = "\\\"";
+    let br = "\\n";
+    let src = format!(
+        "struct User{}    age: int{}    name: str{}end{}var u = User {{ age: 1, name: {}x{} }}{}",
+        br, br, br, br, q, q, br
+    );
+    let good = format!("{}say u", src,);
+    let broken = format!("{}say u.", src);
+    let stream = format!(
+        "{}{}{}{}{}",
+        frame(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#),
+        frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"qw","version":1,"text":"{}"}}}}}}"#,
+            uri, good
+        )),
+        frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"{}","version":2}},"contentChanges":[{{"text":"{}"}}]}}}}"#,
+            uri, broken
+        )),
+        frame(&format!(
+            r#"{{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{{"textDocument":{{"uri":"{}"}},"position":{{"line":5,"character":6}}}}}}"#,
+            uri
+        )),
+        frame(r#"{"jsonrpc":"2.0","id":9,"method":"shutdown"}"#),
+    );
+
+    let mut child = ProcCommand::new(env!("CARGO_BIN_EXE_qw"))
+        .arg("lsp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("qw lsp must start");
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(stream.as_bytes())
+        .unwrap();
+    drop(child.stdin.take());
+    let out = child.wait_with_output().unwrap();
+    let all = String::from_utf8_lossy(&out.stdout).to_string();
+
+    // The last edit cannot be parsed at all, so the previous symbol table must
+    // be reused: field completion has to keep working mid-keystroke.
+    assert!(
+        all.contains(r#""label":"age""#) && all.contains(r#""label":"name""#),
+        "completion must survive an unparsable edit:\n{}",
+        all
+    );
+
+    // didChange must republish: one notification when opened, one for the edit.
+    assert_eq!(
+        all.matches("publishDiagnostics").count(),
+        2,
+        "every edit must refresh diagnostics:\n{}",
+        all
+    );
+}
+
+/// Minimal JSON validator (no dependencies) used to assert that every frame the
+/// language server writes is structurally sound.
+fn json_is_well_formed(s: &str) -> bool {
+    let b: Vec<char> = s.chars().collect();
+    let mut i = 0usize;
+
+    fn skip_ws(b: &[char], i: &mut usize) {
+        while *i < b.len() && b[*i].is_whitespace() {
+            *i += 1;
+        }
+    }
+    fn string(b: &[char], i: &mut usize) -> bool {
+        if *i >= b.len() || b[*i] != '"' {
+            return false;
+        }
+        *i += 1;
+        while *i < b.len() {
+            match b[*i] {
+                '\\' => *i += 2,
+                '"' => {
+                    *i += 1;
+                    return true;
+                }
+                _ => *i += 1,
+            }
+        }
+        false
+    }
+    fn value(b: &[char], i: &mut usize) -> bool {
+        skip_ws(b, i);
+        if *i >= b.len() {
+            return false;
+        }
+        match b[*i] {
+            '{' => {
+                *i += 1;
+                skip_ws(b, i);
+                if *i < b.len() && b[*i] == '}' {
+                    *i += 1;
+                    return true;
+                }
+                loop {
+                    skip_ws(b, i);
+                    if !string(b, i) {
+                        return false;
+                    }
+                    skip_ws(b, i);
+                    if *i >= b.len() || b[*i] != ':' {
+                        return false;
+                    }
+                    *i += 1;
+                    if !value(b, i) {
+                        return false;
+                    }
+                    skip_ws(b, i);
+                    if *i < b.len() && b[*i] == ',' {
+                        *i += 1;
+                        continue;
+                    }
+                    if *i < b.len() && b[*i] == '}' {
+                        *i += 1;
+                        return true;
+                    }
+                    return false;
+                }
+            }
+            '[' => {
+                *i += 1;
+                skip_ws(b, i);
+                if *i < b.len() && b[*i] == ']' {
+                    *i += 1;
+                    return true;
+                }
+                loop {
+                    if !value(b, i) {
+                        return false;
+                    }
+                    skip_ws(b, i);
+                    if *i < b.len() && b[*i] == ',' {
+                        *i += 1;
+                        continue;
+                    }
+                    if *i < b.len() && b[*i] == ']' {
+                        *i += 1;
+                        return true;
+                    }
+                    return false;
+                }
+            }
+            '"' => string(b, i),
+            't' | 'f' | 'n' => {
+                for want in ["true", "false", "null"] {
+                    let w: Vec<char> = want.chars().collect();
+                    if *i + w.len() <= b.len() && b[*i..*i + w.len()] == w[..] {
+                        *i += w.len();
+                        return true;
+                    }
+                }
+                false
+            }
+            c if c == '-' || c.is_ascii_digit() => {
+                let start = *i;
+                while *i < b.len()
+                    && (b[*i].is_ascii_digit()
+                        || matches!(b[*i], '-' | '+' | '.' | 'e' | 'E'))
+                {
+                    *i += 1;
+                }
+                *i > start
+            }
+            _ => false,
+        }
+    }
+
+    let ok = value(&b, &mut i);
+    skip_ws(&b, &mut i);
+    ok && i == b.len()
+}

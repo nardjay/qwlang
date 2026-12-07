@@ -1,0 +1,38 @@
+# Comprehensive edge case and bug hunting test suite
+
+# Test 1: Nested closures with different return types
+fn outer(x: int) -> int
+    return inner(x * 2)
+end
+
+fn inner(y: int) -> int
+    return y + 1
+end
+
+var result = outer(5)
+say "nested closure = {result}"
+
+# Test 2: Recursion with closure
+fn factorial(n: int) -> int
+    if n <= 1
+        return 1
+    end
+    return n * factorial(n - 1)
+end
+
+say "factorial(5) = {factorial(5)}"
+
+# Test 3: Struct with default values
+struct Point
+    x: int
+    y: int
+end
+
+var p = Point { x: 10, y: 20 }
+say "Point = ({p.x}, {p.y})"
+
+# Test 4: Binary operations on mixed types (strict mode)
+var a = 10
+var b = 3.5
+var sum = a + b
+say "mixed addition = {sum}"

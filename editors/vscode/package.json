@@ -1,0 +1,160 @@
+{
+    "name": "qw-language",
+    "displayName": "QW Programming Language",
+    "description": "QW (.qw) language support: syntax highlighting, live diagnostics, hover types, completion and run/check/emit/build commands via `qw lsp`.",
+    "version": "1.1.0",
+    "publisher": "qw",
+    "license": "MIT",
+    "engines": {
+        "vscode": "^1.75.0"
+    },
+    "categories": [
+        "Programming Languages"
+    ],
+    "keywords": [
+        "qw",
+        "qwlang",
+        ".qw",
+        "rust",
+        "lsp"
+    ],
+    "main": "./client/extension.js",
+    "activationEvents": [
+        "onLanguage:qw",
+        "workspaceContains:**/*.qw"
+    ],
+    "contributes": {
+        "languages": [
+            {
+                "id": "qw",
+                "aliases": [
+                    "QW",
+                    "qw"
+                ],
+                "extensions": [
+                    ".qw"
+                ],
+                "configuration": "./language-configuration.json"
+            }
+        ],
+        "grammars": [
+            {
+                "language": "qw",
+                "scopeName": "source.qw",
+                "path": "./syntaxes/qw.tmLanguage.json"
+            }
+        ],
+        "commands": [
+            {
+                "command": "qw.runActiveFile",
+                "title": "Run active file",
+                "category": "QW"
+            },
+            {
+                "command": "qw.checkActiveFile",
+                "title": "Check types (strict)",
+                "category": "QW"
+            },
+            {
+                "command": "qw.emitRust",
+                "title": "Show generated Rust",
+                "category": "QW"
+            },
+            {
+                "command": "qw.buildExe",
+                "title": "Build native .exe",
+                "category": "QW"
+            },
+            {
+                "command": "qw.restartServer",
+                "title": "Restart language server",
+                "category": "QW"
+            },
+            {
+                "command": "qw.showOutput",
+                "title": "Show QW output",
+                "category": "QW"
+            }
+        ],
+        "keybindings": [
+            {
+                "command": "qw.runActiveFile",
+                "key": "ctrl+alt+r",
+                "when": "editorLangId == qw"
+            },
+            {
+                "command": "qw.emitRust",
+                "key": "ctrl+alt+e",
+                "when": "editorLangId == qw"
+            }
+        ],
+        "menus": {
+            "editor/context": [
+                {
+                    "command": "qw.runActiveFile",
+                    "when": "editorLangId == qw",
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "qw.checkActiveFile",
+                    "when": "editorLangId == qw",
+                    "group": "navigation@2"
+                },
+                {
+                    "command": "qw.emitRust",
+                    "when": "editorLangId == qw",
+                    "group": "navigation@3"
+                },
+                {
+                    "command": "qw.buildExe",
+                    "when": "editorLangId == qw",
+                    "group": "navigation@4"
+                }
+            ],
+            "commandPalette": [
+                {
+                    "command": "qw.runActiveFile",
+                    "when": "editorLangId == qw"
+                },
+                {
+                    "command": "qw.checkActiveFile",
+                    "when": "editorLangId == qw"
+                },
+                {
+                    "command": "qw.emitRust",
+                    "when": "editorLangId == qw"
+                },
+                {
+                    "command": "qw.buildExe",
+                    "when": "editorLangId == qw"
+                }
+            ]
+        },
+        "configuration": {
+            "type": "object",
+            "title": "QW",
+            "properties": {
+                "qw.compilerPath": {
+                    "type": "string",
+                    "default": "qw",
+                    "description": "Path to the qw executable (default: qw on PATH)."
+                },
+                "qw.strictByDefault": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Ask the language server for strict typing rules, and pass --strict to run/check/build commands."
+                },
+                "qw.hover": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show inferred types and signatures on hover."
+                },
+                "qw.completion": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Offer completions from the language server (builtins, your functions, struct fields after a dot)."
+                }
+            }
+        }
+    }
+}

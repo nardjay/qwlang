@@ -1,0 +1,8 @@
+# Closure test
+
+fn add(a: int, b: int) -> int
+    return a + b
+end
+
+var result = add(5, 3)
+say "add(5, 3) = {result}"

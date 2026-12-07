@@ -1,0 +1,4 @@
+# Simple test
+
+var x = 5
+say x

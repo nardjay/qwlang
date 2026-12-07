@@ -1,0 +1,61 @@
+const LIMIT = 3
+
+struct User
+    name: str
+    age: int
+end
+
+enum Color
+    red
+    green
+    blue
+end
+
+fn greet(u: User) -> str
+    return "hi " + u.name
+end
+
+var u = User { name: "Sam", age: 12 }
+say greet(u)
+
+var c = Color.green
+match c
+case Color.red
+    say "red"
+case Color.green
+    say "green!"
+end
+
+var nums: list[int] = [1, 2, 3]
+push(nums, 4)
+var total = 0
+for n in nums
+    total += n
+end
+say "len={len(nums)} sum={total} third={nums[2]}"
+
+for i in 0..LIMIT
+    say "i={i}"
+end
+
+try
+    throw "boom"
+catch e
+    say "caught {e}"
+end
+
+fn make() -> fn(int) -> int
+    return fn(x: int) -> int
+        return x * 3
+    end
+end
+var triple = make()
+say "triple(4)={triple(4)}"
+
+fn work(a: int) -> int
+    sleep(10)
+    return a * 10
+end
+say "thread={join_task(spawn work(5))}"
+var parts = join(["a", "b"], "-")
+say "joined={parts}"

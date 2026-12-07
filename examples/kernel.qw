@@ -1,0 +1,13 @@
+# Minimal kernel: prints to the serial port and halts.
+fn kernel_main() -> int
+    say "QW kernel booted"
+    var count = 0
+    while count < 3
+        say "tick {count}"
+        count = count + 1
+    end
+    return 0
+end
+
+var status = kernel_main()
+say "status {status}"

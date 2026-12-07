@@ -1,0 +1,69 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "QW: run active file",
+            "type": "shell",
+            "command": "qw",
+            "args": ["run", "${file}"],
+            "group": { "kind": "build", "isDefault": true },
+            "presentation": { "reveal": "always", "panel": "shared", "clear": true },
+            "problemMatcher": {
+                "owner": "qw",
+                "fileLocation": [ "relative", "${workspaceFolder}" ],
+                "pattern": [
+                    {
+                        "regexp": "^\\s*File:\\s+(.+)$",
+                        "file": 1
+                    },
+                    {
+                        "regexp": "^\\s*Line:\\s+(\\d+),\\s*Column:\\s+(\\d+)$",
+                        "line": 1,
+                        "column": 2
+                    },
+                    {
+                        "regexp": "^QW Error \\[(.+)\\]:\\s+(.+)$",
+                        "severity": 1,
+                        "message": 2
+                    }
+                ]
+            }
+        },
+        {
+            "label": "QW: check active file (strict types)",
+            "type": "shell",
+            "command": "qw",
+            "args": ["check", "${file}", "--strict"],
+            "presentation": { "reveal": "always", "panel": "shared", "clear": true }
+        },
+        {
+            "label": "QW: show generated Rust",
+            "type": "shell",
+            "command": "qw",
+            "args": ["emit", "${file}", "--strict"],
+            "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "QW: build native .exe",
+            "type": "shell",
+            "command": "qw",
+            "args": ["build", "${file}", "--strict"],
+            "group": "build",
+            "presentation": { "reveal": "always", "panel": "shared", "clear": true }
+        },
+        {
+            "label": "QW: run quickstart example",
+            "type": "shell",
+            "command": "qw",
+            "args": ["run", "examples/quickstart.qw"],
+            "presentation": { "reveal": "always", "panel": "shared", "clear": true }
+        },
+        {
+            "label": "QW: open REPL",
+            "type": "shell",
+            "command": "qw",
+            "args": ["repl"],
+            "presentation": { "reveal": "always", "panel": "dedicated" }
+        }
+    ]
+}

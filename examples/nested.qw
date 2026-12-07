@@ -1,0 +1,8 @@
+# Nested closure test
+
+fn outer(x: int) -> int
+    return x + 1
+end
+
+var result = outer(5)
+say "outer(5) = {result}"

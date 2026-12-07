@@ -1,0 +1,4 @@
+var d = { score: 10, lives: 3 }
+d.score += 5
+d.newkey = 99
+say "score={d.score} size={len(d)} new={d.newkey}"

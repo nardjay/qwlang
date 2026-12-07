@@ -1,0 +1,18 @@
+# QW v2.0.0 Demo: Strict Static Mode, impl Fn closures, Batteries-Included Stdlib
+import random
+import time
+import os
+
+fn apply_twice(val: int, func) -> int
+    return func(func(val))
+end
+
+var res = apply_twice(5, fn(x: int) -> int
+    return x * 2
+end)
+say "apply_twice(5, *2) = {res}"
+
+var roll = random_int(1, 6)
+say "Dice roll: {roll}"
+say "Timestamp (ms): {time_now_ms()}"
+say "Files in current dir: {len(os_list_dir(\".\"))}"

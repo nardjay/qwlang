@@ -1,0 +1,128 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "QW",
+  "scopeName": "source.qw",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#builtins" },
+    { "include": "#declarations" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "match": "#.*$", "name": "comment.line.number-sign.qw" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "match": "\\b(say|var|const|if|else|end|while|repeat|for|in|break|continue|fn|return|import|struct|enum|match|case|spawn|try|catch|throw|and|or|not)\\b",
+          "name": "keyword.control.qw"
+        },
+        { "match": "\\b(true|false|null)\\b", "name": "constant.language.qw" }
+      ]
+    },
+    "types": {
+      "patterns": [
+        { "match": "\\b(int|float|str|bool|dict|list|dyn|void)\\b", "name": "storage.type.primitive.qw" },
+        { "match": "(?<=\\bfn\\s)[A-Za-z_][A-Za-z0-9_]*", "name": "entity.name.function.qw" }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(struct|enum)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.qw" },
+            "2": { "name": "entity.name.type.qw" }
+          }
+        },
+        {
+          "match": "\\b(var|const)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.qw" },
+            "2": { "name": "variable.other.qw" }
+          }
+        },
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.qw" },
+            "2": { "name": "entity.name.function.qw" }
+          }
+        },
+        {
+          "match": "\\b(import)\\s+([A-Za-z_][A-Za-z0-9_\\.\\-/]*)",
+          "captures": {
+            "1": { "name": "keyword.control.qw" },
+            "2": { "name": "string.unquoted.import-path.qw" }
+          }
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "match": "\\b(input|len|num|int|str|push|pop|read_file|write_file|append_file|file_exists|env_get|env_set|os_list_dir|os_mkdir|os_remove|exec|exec_output|args|sleep|http_get|http_post|http_serve|json_parse|json_stringify|random_int|random_float|time_now_ms|time_now_sec|join_task|map|filter|split|join|contains|replace|trim|substr|chars|starts_with|ends_with|sqrt|abs|floor|ceil|sin|cos|pow)\\b(?=\\s*\\()",
+          "name": "support.function.builtin.qw"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "match": "\\b[0-9]+\\.[0-9]+([eE][+-]?[0-9]+)?\\b", "name": "constant.numeric.float.qw" },
+        { "match": "\\b[0-9]+\\b", "name": "constant.numeric.integer.qw" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "begin": "\"",
+          "end": "(?<!\\\\)\"",
+          "name": "string.quoted.double.qw",
+          "patterns": [
+            { "match": "\\\\.", "name": "constant.character.escape.qw" },
+            {
+              "begin": "\\{",
+              "end": "\\}",
+              "name": "meta.embedded.expression.qw",
+              "contentName": "variable.other.interpolation.qw",
+              "patterns": [
+                { "include": "#numbers" },
+                { "include": "#builtins" },
+                { "include": "#strings" },
+                { "match": "[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()", "name": "entity.name.function.qw" },
+                { "match": "\\b(if|else|and|or|not|in)\\b", "name": "keyword.control.qw" }
+              ]
+            }
+          ]
+        },
+        {
+          "begin": "'",
+          "end": "(?<!\\\\)'",
+          "name": "string.quoted.single.qw",
+          "patterns": [ { "match": "\\\\.", "name": "constant.character.escape.qw" } ]
+        },
+        {
+          "begin": "`",
+          "end": "`",
+          "name": "string.quoted.other.qw"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "match": "(==|!=|<=|>=|<|>|\\+|-|\\*|/|%)", "name": "keyword.operator.arithmetic.qw" },
+        { "match": "(\\+=|-=|\\*=|/=|=)", "name": "keyword.operator.assignment.qw" },
+        { "match": "\\.\\.=?", "name": "keyword.operator.range.qw" },
+        { "match": "->", "name": "keyword.operator.arrow.qw" },
+        { "match": "[,;:]", "name": "punctuation.separator.qw" }
+      ]
+    }
+  }
+}

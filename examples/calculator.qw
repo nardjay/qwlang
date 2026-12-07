@@ -1,0 +1,37 @@
+# A simple calculator: type a sum like  12 + 5  and get the answer.
+# Operators: + - * /     Type q to quit.
+say "=== QW Calculator ==="
+say "Type: number operator number   (example: 12 + 5)"
+
+var running = true
+while running
+    var line = input("> ")
+    if line == "q"
+        running = false
+    else
+        var parts = split(trim(line), " ")
+        if len(parts) != 3
+            say "Please use the form:  number operator number"
+        else
+            var a = num(parts[0])
+            var op = parts[1]
+            var b = num(parts[2])
+            if op == "+"
+                say "= {a + b}"
+            else if op == "-"
+                say "= {a - b}"
+            else if op == "*"
+                say "= {a * b}"
+            else if op == "/"
+                if b == 0.0
+                    say "Cannot divide by zero"
+                else
+                    say "= {a / b}"
+                end
+            else
+                say "Unknown operator: {op}"
+            end
+        end
+    end
+end
+say "Bye!"

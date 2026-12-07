@@ -1,0 +1,33 @@
+# Changelog
+
+## Unreleased
+
+### Added
+- **Language server upgrade (`qw lsp`)**: live diagnostics on open, change, and save; hover for variables, functions, structs, enums, and builtins; completion (user functions, builtins, variables, struct fields after `.`, enum variants, keywords); signature help with active-parameter tracking.
+- **Semantic symbol table**: `SymbolTable` in `src/semantic.rs`, exported from `src/lib.rs` via `check_with_symbols()`.
+- **VS Code extension 1.1.0** (`editors/vscode/`, packaged as `editors/qw-language-1.1.0.vsix`): dependency-free LSP client, status bar strict/relaxed toggle, run/check/emit/build commands.
+- **Windows integration**: `.qw` file association with a QW icon, "Run with QW" Explorer context menu, `run-qw.bat`, and `.vscode/tasks.json`.
+- **Examples**: `examples/calculator.qw`, `examples/quickstart.qw`, `examples/dict_demo.qw`.
+- **Docs**: `cheat.md` (beginner guide), `ARCHITECTURE.md`, `KNOW_ISSUE.md`, `PROJECT_STATE.md`, and an Editor Support section in `README.md`.
+- **Tests**: 18 integration tests in `tests/compiler_tests.rs`, including LSP JSON-RPC checks (`cargo test --test compiler_tests`).
+
+### Fixed
+- **String interpolation with nested quotes**: `"{items["a"]}"` no longer ends the string early. Quotes inside `{...}` belong to the expression (`src/lexer.rs`, `interp_span_len`).
+- **`qw build --os`**: now builds a staticlib for `x86_64-unknown-none` with `-C panic=abort` and outputs `lib<name>.a`, matching the test harness (`src/main.rs`).
+- **`qw new`**: generated `Cargo.toml` now sets `edition = "2021"` (`src/cargo_bridge.rs`).
+- **LSP**: `didChange` and `didSave` now republish diagnostics. Completion keeps the last good symbol table while the buffer doesn't parse. Hover prefers builtin catalogue entries. Unknown methods return `MethodNotFound`.
+- **Package metadata**: `Cargo.toml` description now says v4.0.0 (was v2.0.0).
+
+### Known gaps
+- Dict type annotations and strict mode with mixed-type dicts are still broken. See `KNOW_ISSUE.md`.
+
+## v4.0.0
+
+### Added & Improved
+- **Range expressions (`..` and `..=`)**: `for i in 0..10` and `for i in 0..=10` emit native Rust `0..10` / `0..=10` loops.
+- **Constants (`const`)**: Added `const` declarations compiled to immutable Rust bindings.
+- **Full Module Namespacing (`modules.rs`)**: Imported `StructDecl`, `EnumDecl`, and top-level `VarDecl`s are now prefixed with `<module>__` alongside `FnDecl`.
+- **Pure-Rust HTTP (`runtime.rs`)**: `http_get` and new `http_post(url, body)` use `std::net::TcpStream` for `http://` requests without needing `curl` (HTTPS still falls back to `curl`).
+
+## v2.1.0
+- Fixed empty list codegen, return-path analysis, scoped `var_unified`, Rust keyword escaping (`qw_f_` / `QwV_`), safe `IndexAssign`, integer div/rem by zero, thread-safe `qw_try`, `spawn` capture cloning, `http_serve` body reading, `fmt.rs` block-stack, `lsp.rs` URI/JSON escaping, and `install_package` validation.

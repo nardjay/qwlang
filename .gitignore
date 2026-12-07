@@ -1,0 +1,15 @@
+# Rust build output
+/target/
+
+# QW build scratch
+.qw_build/
+
+# Compiled outputs
+*.exe
+*.pdb
+*.rlib
+*.a
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db

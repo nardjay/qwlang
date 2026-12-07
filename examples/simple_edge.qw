@@ -1,0 +1,33 @@
+# Simplified edge case test
+
+# Test 1: Nested closures with different return types
+fn outer(x: int) -> int
+    return inner(x * 2)
+end
+
+fn inner(y: int) -> int
+    return y + 1
+end
+
+var result = outer(5)
+say "nested closure = {result}"
+
+# Test 2: Closure capture of an enclosing variable
+fn make_adder(base: int) -> fn(int) -> int
+    return fn(x: int) -> int
+        return x + base
+    end
+end
+
+var add5 = make_adder(5)
+say "add5(3) = {add5(3)}"
+
+# Test 3: Closure stored in a local variable and called
+fn apply_twice() -> int
+    var f = fn(z: int) -> int
+        return z * 2
+    end
+    return f(f(3))
+end
+
+say "apply_twice() = {apply_twice()}"

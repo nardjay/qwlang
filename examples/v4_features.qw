@@ -1,0 +1,41 @@
+# QW v4.0.0 feature tour: Rust-keyword-safe names, typed empty lists, ranges, const
+const MAX_USERS = 100
+
+enum Kind
+    type
+    match
+    async
+end
+
+struct Node
+    type: str
+    ref: int
+    loop: bool
+    move: Kind
+end
+
+var n = Node { type: "root", ref: 7, loop: true, move: Kind.async }
+say "node.type = {n.type}"
+say "node.ref = {n.ref}"
+say "node.move = {n.move}"
+
+var items: list[int] = []
+push(items, 10)
+push(items, 32)
+say "len(items) = {len(items)}"
+say "items[1] = {items[1]}"
+
+var total = 0
+for i in 0..5
+    total += i
+end
+say "sum(0..5) = {total} (max users {MAX_USERS})"
+
+fn apply_twice(val: int, func) -> int
+    return func(func(val))
+end
+
+var doubled = apply_twice(5, fn(x: int) -> int
+    return x * 2
+end)
+say "apply_twice(5, *2) = {doubled}"

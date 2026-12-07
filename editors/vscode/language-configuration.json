@@ -1,0 +1,47 @@
+{
+  "comments": {
+    "lineComment": "#"
+  },
+  "brackets": [
+    ["(", ")"],
+    ["[", "]"],
+    ["{", "}"]
+  ],
+  "autoClosingPairs": [
+    { "open": "(", "close": ")" },
+    { "open": "[", "close": "]" },
+    { "open": "{", "close": "}" },
+    { "open": "\"", "close": "\"" },
+    { "open": "'", "close": "'" },
+    { "open": "`", "close": "`" }
+  ],
+  "surroundingPairs": [
+    ["(", ")"],
+    ["[", "]"],
+    ["{", "}"],
+    ["\"", "\""],
+    ["'", "'"],
+    ["`", "`"]
+  ],
+  "wordSeparators": "`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?",
+  "indentationRules": {
+    "increasePattern": "(^\\s*(if|else|while|repeat|for|fn|struct|enum|match|case|try|catch)\\b(?!.*\\bend\\b).*)|(.*[{]\\s*$)",
+    "decreasePattern": "^\\s*(end|else|case|catch)\\b"
+  },
+  "onEnterRules": [
+    {
+      "beforeText": "^\\s*(if|else|while|repeat|for|fn|struct|enum|match|case|try|catch)\\b.*$",
+      "action": { "indent": "indent" }
+    },
+    {
+      "beforeText": "^\\s*(end|else|case|catch)\\b.*$",
+      "afterText": "^\\s*(end|else|case|catch)\\b.*$",
+      "action": { "indent": "none" }
+    },
+    {
+      "beforeText": ".*\\b(if|while|for|fn|struct|enum|match)\\b[^#]*$",
+      "afterText": "^\\s*end\\s*$",
+      "action": { "indent": "indentOutdent" }
+    }
+  ]
+}

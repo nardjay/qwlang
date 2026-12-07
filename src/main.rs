@@ -1,0 +1,316 @@
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{self, Command};
+
+use qw::cargo_bridge::{build_with_cargo, create_new_project, install_package};
+use qw::error::{ErrorCategory, QwError};
+use qw::fmt::format_qw;
+use qw::lsp::run_lsp;
+use qw::repl::run_repl;
+use qw::{check_source, compile_to_rust, compile_to_rust_os};
+
+const VERSION: &str = "4.0.0";
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+
+    if args.len() < 2 {
+        run_repl();
+        return;
+    }
+
+    let strict = args.iter().any(|a| a == "--strict");
+    let os = args.iter().any(|a| a == "--os");
+    let positional: Vec<&str> = args
+        .iter()
+        .skip(1)
+        .filter(|a| *a != "--strict" && *a != "--os")
+        .map(|s| s.as_str())
+        .collect();
+
+    if positional.is_empty() {
+        run_repl();
+        return;
+    }
+
+    let result = match positional[0] {
+        "repl" => {
+            run_repl();
+            Ok(())
+        }
+        "lsp" => {
+            run_lsp();
+            Ok(())
+        }
+        "run" => {
+            if positional.len() < 2 {
+                eprintln!("Usage: qw run <file.qw> [--strict]");
+                process::exit(1);
+            }
+            cmd_run(positional[1], strict)
+        }
+        "build" => {
+            if positional.len() < 2 {
+                eprintln!("Usage: qw build <file.qw> [--strict] [--os]");
+                process::exit(1);
+            }
+            cmd_build(positional[1], strict, os)
+        }
+        "check" => {
+            if positional.len() < 2 {
+                eprintln!("Usage: qw check <file.qw> [--strict]");
+                process::exit(1);
+            }
+            cmd_check(positional[1], strict)
+        }
+        "emit" => {
+            if positional.len() < 2 {
+                eprintln!("Usage: qw emit <file.qw> [--strict] [--os]");
+                process::exit(1);
+            }
+            cmd_emit(positional[1], strict, os)
+        }
+        "fmt" => {
+            if positional.len() < 2 {
+                eprintln!("Usage: qw fmt <file.qw>");
+                process::exit(1);
+            }
+            cmd_fmt(positional[1])
+        }
+        "new" => {
+            if positional.len() < 2 {
+                eprintln!("Usage: qw new <project_name>");
+                process::exit(1);
+            }
+            create_new_project(positional[1]).map(|_| {
+                println!("Created new QW project: {}/", positional[1]);
+            })
+        }
+        "install" => {
+            if positional.len() < 2 {
+                eprintln!("Usage: qw install <git_url>");
+                process::exit(1);
+            }
+            install_package(positional[1])
+        }
+        "version" | "--version" | "-v" => {
+            println!("QW Programming Language v{}", VERSION);
+            Ok(())
+        }
+        "help" | "--help" | "-h" => {
+            print_help();
+            Ok(())
+        }
+        other => {
+            eprintln!("Unknown command '{}'\n", other);
+            print_help();
+            process::exit(1);
+        }
+    };
+
+    if let Err(err) = result {
+        eprintln!("{}", err);
+        process::exit(1);
+    }
+}
+
+fn print_help() {
+    println!(
+        "QW Programming Language v{}
+
+USAGE:
+    qw [COMMAND] [ARG] [--strict]
+
+COMMANDS:
+    repl                   Start interactive QW REPL (default when no args)
+    run <file.qw>          Compile and execute a QW program
+    build <file.qw>        Compile an optimized (-C opt-level=3) native executable
+    check <file.qw>        Check syntax, types, and semantics without compiling
+    emit <file.qw>         Print the generated Rust source code
+    fmt <file.qw>          Format a QW source file in place
+    new <name>             Create a new QW project with qw.toml
+    install <git_url>      Install a QW module repository into modules/
+    lsp                    Start stdio Language Server Protocol (LSP)
+    version                Display compiler version
+    help                   Display this help message
+
+FLAGS:
+    --strict               Enforce 100% static typing (disallow dynamic QwValue fallback)
+    --os                   Generate freestanding (no_std) kernel code for build/emit
+",
+        VERSION
+    );
+}
+
+fn read_qw_file(path: &str) -> Result<String, QwError> {
+    fs::read_to_string(path).map_err(|e| {
+        QwError::new(
+            ErrorCategory::Io,
+            format!("Could not read file: {}", e),
+            path,
+            0,
+            0,
+        )
+    })
+}
+
+fn cmd_check(path: &str, strict: bool) -> Result<(), QwError> {
+    let source = read_qw_file(path)?;
+    check_source(&source, path, strict)?;
+    println!("OK: No errors found in {}", path);
+    Ok(())
+}
+
+fn cmd_emit(path: &str, strict: bool, os: bool) -> Result<(), QwError> {
+    let source = read_qw_file(path)?;
+    let rust_code = if os {
+        compile_to_rust_os(&source, path, strict)?
+    } else {
+        compile_to_rust(&source, path, strict)?
+    };
+    println!("{}", rust_code);
+    Ok(())
+}
+
+fn cmd_fmt(path: &str) -> Result<(), QwError> {
+    let source = read_qw_file(path)?;
+    let formatted = format_qw(&source);
+    fs::write(path, formatted).map_err(|e| {
+        QwError::new(
+            ErrorCategory::Io,
+            format!("Failed to write formatted file: {}", e),
+            path,
+            0,
+            0,
+        )
+    })?;
+    println!("Formatted {}", path);
+    Ok(())
+}
+
+fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Result<PathBuf, QwError> {
+    let source = read_qw_file(path)?;
+    let rust_code = if os {
+        compile_to_rust_os(&source, path, strict)?
+    } else {
+        compile_to_rust(&source, path, strict)?
+    };
+
+    let input_path = Path::new(path);
+    let parent = input_path.parent().unwrap_or_else(|| Path::new("."));
+
+    if parent.join("qw.toml").exists() {
+        let release = opt_level == "3";
+        build_with_cargo(parent, &rust_code, release)?;
+        let bin = parent
+            .join(".qw_build/cargo_app/target")
+            .join(if release { "release" } else { "debug" })
+            .join(if cfg!(windows) { "app.exe" } else { "app" });
+        return Ok(bin);
+    }
+
+    let stem = input_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("qw_out");
+
+    let build_dir = parent.join(".qw_build");
+    fs::create_dir_all(&build_dir).map_err(|e| {
+        QwError::new(
+            ErrorCategory::Io,
+            format!("Failed to create build directory: {}", e),
+            path,
+            0,
+            0,
+        )
+    })?;
+
+    let rs_path = build_dir.join(format!("{}.rs", stem));
+    let bin_name = if os {
+        format!("lib{}.a", stem)
+    } else if cfg!(windows) {
+        format!("{}.exe", stem)
+    } else {
+        stem.to_string()
+    };
+    let bin_path = build_dir.join(bin_name);
+
+    fs::write(&rs_path, rust_code).map_err(|e| {
+        QwError::new(
+            ErrorCategory::Io,
+            format!("Failed to write generated Rust file: {}", e),
+            path,
+            0,
+            0,
+        )
+    })?;
+
+    let mut cmd = Command::new("rustc");
+    cmd.arg(&rs_path).arg("--edition").arg("2021");
+    if os {
+        // Freestanding kernel: static library for the bare-metal x86_64 target.
+        cmd.arg("--crate-type").arg("staticlib")
+            .arg("--target").arg("x86_64-unknown-none")
+            .arg("-C").arg("panic=abort");
+    }
+    let status = cmd
+        .arg("-C")
+        .arg(format!("opt-level={}", opt_level))
+        .arg("-o")
+        .arg(&bin_path)
+        .status()
+        .map_err(|e| {
+            QwError::new(
+                ErrorCategory::Codegen,
+                format!("Failed to invoke 'rustc' (is Rust installed?): {}", e),
+                path,
+                0,
+                0,
+            )
+        })?;
+
+    if !status.success() {
+        return Err(QwError::new(
+            ErrorCategory::Codegen,
+            "Rust compilation failed for generated code",
+            path,
+            0,
+            0,
+        ));
+    }
+
+    Ok(bin_path)
+}
+
+fn cmd_build(path: &str, strict: bool, os: bool) -> Result<(), QwError> {
+    let bin_path = build_artifacts(path, "3", strict, os)?;
+    println!("Built optimized executable: {}", bin_path.display());
+    Ok(())
+}
+
+fn cmd_run(path: &str, strict: bool) -> Result<(), QwError> {
+    let input_path = Path::new(path);
+    let parent = input_path.parent().unwrap_or_else(|| Path::new("."));
+    if parent.join("qw.toml").exists() {
+        let source = read_qw_file(path)?;
+        let rust_code = compile_to_rust(&source, path, strict)?;
+        return build_with_cargo(parent, &rust_code, false);
+    }
+
+    let bin_path = build_artifacts(path, "2", strict, false)?;
+    let status = Command::new(&bin_path).status().map_err(|e| {
+        QwError::new(
+            ErrorCategory::Io,
+            format!("Failed to run compiled program: {}", e),
+            path,
+            0,
+            0,
+        )
+    })?;
+
+    if !status.success() {
+        process::exit(status.code().unwrap_or(1));
+    }
+    Ok(())
+}
