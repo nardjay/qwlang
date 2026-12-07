@@ -14,6 +14,8 @@
 - **Tests**: 18 integration tests in `tests/compiler_tests.rs`, including LSP JSON-RPC checks (`cargo test --test compiler_tests`).
 
 ### Fixed
+- **Dotted imports for your own files**: `import lib.helpers` loads `lib/helpers.qw` (namespace is `helpers`). Previously it failed with "Could not find module".
+- **Module variables**: `mod.var` can be read and assigned from the importing file (`mod.var = 9`). Previously "Undefined variable".
 - **String interpolation with nested quotes**: `"{items["a"]}"` no longer ends the string early. Quotes inside `{...}` belong to the expression (`src/lexer.rs`, `interp_span_len`).
 - **`qw build --os`**: now builds a staticlib for `x86_64-unknown-none` with `-C panic=abort` and outputs `lib<name>.a`, matching the test harness (`src/main.rs`).
 - **`qw new`**: generated `Cargo.toml` now sets `edition = "2021"` (`src/cargo_bridge.rs`).

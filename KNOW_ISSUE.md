@@ -45,6 +45,21 @@ where one exists, and where the fix would go.
 - Quotes inside `{...}` are handled. A quote directly after `{` still closes the string, so
   write `"{" + x + "}"` for a literal brace. An unclosed `{` is kept as literal text.
 
+## Modules
+
+### 18. Dotted imports and module variables (fixed)
+- `import lib.helpers` loads `lib/helpers.qw`; the namespace is the last segment (`helpers.greet(...)`).
+- Top-level variables in an imported file can be read and assigned as `mod.var`.
+- Covered by `test_multi_file_dotted_import_and_module_vars` in `tests/compiler_tests.rs`.
+
+### 19. No export control (open)
+- Every top-level function in an imported file is public. There is no `private` keyword or `_` convention yet.
+- Imported functions are also callable without the module prefix (`double(4)` as well as `mathx.double(4)`).
+
+### 20. No warnings for name clashes or import cycles (open)
+- If an imported `greet` and a local `greet` share a name, the local one silently wins.
+- Circular imports load each file once and produce no warning. They work, but are not reported.
+
 ## OS / freestanding mode (`--os`)
 
 ### 8. Only Stage 0 exists

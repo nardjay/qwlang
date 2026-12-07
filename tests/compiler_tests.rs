@@ -693,3 +693,15 @@ fn json_is_well_formed(s: &str) -> bool {
     skip_ws(&b, &mut i);
     ok && i == b.len()
 }
+
+#[test]
+fn test_multi_file_dotted_import_and_module_vars() {
+    let dir = env::temp_dir().join("qw_test_multifile");
+    let _ = fs::create_dir_all(dir.join("lib"));
+    fs::write(dir.join("lib/helpers.qw"), "var count = 3\nfn greet(name: str) -> str\n    return \"hi \" + name\nend\n").unwrap();
+    let main = dir.join("main.qw");
+    fs::write(&main, "import lib.helpers\nsay helpers.greet(\"Ana\")\nsay helpers.count\nhelpers.count = 9\nsay helpers.count\n").unwrap();
+    let src = fs::read_to_string(&main).unwrap();
+    let res = check_source(&src, main.to_str().unwrap(), true);
+    assert!(res.is_ok(), "check failed: {:?}", res.err().map(|e| e.to_string()));
+}

@@ -12,7 +12,7 @@ Snapshot of where QW stands. Update it when a milestone changes.
 
 | Check | Result |
 | --- | --- |
-| `cargo test --test compiler_tests` | 18 passed, 0 failed |
+| `cargo test --test compiler_tests` | 19 passed, 0 failed |
 | `node scripts/test-lsp-client.js` (with `QW_EXE`) | 9 of 9 pass |
 | `qw check examples/calculator.qw --strict` | passes |
 | `qw emit --os examples/kernel.qw` | emits `no_std` code |
@@ -31,6 +31,7 @@ Last test run: this session, against the current `src/`.
 - **Editor**: VS Code extension with syntax highlighting, the LSP client, a QW file icon, and
   tasks (`.vscode/tasks.json`). Explorer has a `.qw` association and a "Run with QW" menu entry
   (`run-qw.bat`).
+- **Modules**: `import name` and dotted `import lib.helpers` load user files; `mod.var` read and write works. Functions can be called with or without the module prefix.
 - **Examples**: `quickstart.qw`, `dict_demo.qw`, `calculator.qw`, `kernel.qw`, and others in `examples/`.
 - **Docs**: `README.md`, `cheat.md` (beginner guide), `CHANGELOG.md`, `ARCHITECTURE.md`,
   `KNOW_ISSUE.md`, `OS_ROADMAP.md`, `AGENTS.md`.
@@ -41,6 +42,7 @@ Last test run: this session, against the current `src/`.
   Not enforced: `dict[K, V]` annotations (parsed only). See `KNOW_ISSUE.md` #1-#4.
 - **`--os` mode**: Stage 0 only. A `no_std` staticlib with a serial driver is produced, but
   `qw build --os` does not yet make a bootable image. Stages 1-3 are not started.
+- **Modules**: no `private`/export control, and no warnings for name clashes or import cycles (`KNOW_ISSUE.md` #19-#20).
 - **Division**: `/` gives a decimal (`7 / 2` is `3.5`); `//` floors (`-7 // 2` is `-4`).
 
 ## Roadmap

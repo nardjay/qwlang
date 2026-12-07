@@ -10,7 +10,7 @@ source.qw
   │
   ├─ lexer.rs      text → Token stream: keywords, literals, newlines
   ├─ parser.rs     tokens → AST (ast.rs)
-  ├─ modules.rs    resolves `import`, prefixes imported names with <module>__
+  ├─ modules.rs    resolves `import` (dotted `lib.helpers` → `lib/helpers.qw`), prefixes imported names with <module>__
   ├─ semantic.rs   types, scopes, strict-mode checks, warnings, SymbolTable
   ├─ codegen.rs    AST → Rust source text (uses runtime.rs helpers)
   └─ main.rs       writes .qw_build/<name>.rs, runs rustc / cargo, runs the binary
@@ -40,7 +40,7 @@ and column. The CLI prints them as `QW Error [Category]`. The LSP maps them to d
 | `src/ast.rs` | ~282 | AST node types |
 | `src/types.rs` | ~82 | `QwType` |
 | `src/semantic.rs` | ~1422 | Type inference, strict mode, unused-variable checks, `SymbolTable` |
-| `src/modules.rs` | ~331 | Module loading and namespacing |
+| `src/modules.rs` | ~450 | Module loading, namespacing, module variable rewrite (`mod.var` → `mod__var`) |
 | `src/codegen.rs` | ~1133 | Rust emission (hosted and `--os` modes) |
 | `src/runtime.rs` | ~915 | Rust helper code embedded in generated programs (`say` formatting, `input`, `http_get`, `http_post`, …). `QW_KERNEL_HELPERS_RS` is the `no_std` set |
 | `src/fmt.rs` | ~81 | Line-based formatter with a block stack (`qw fmt`) |

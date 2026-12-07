@@ -15,7 +15,9 @@ pub fn resolve_imports(program: Program, entry_file: &str) -> Result<Program, Qw
     }
     let base_dir = entry_path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged = Vec::new();
-    collect_statements(program.statements, base_dir, &mut visited, &mut merged, None)?;
+    let mut user_mods = HashSet::new();
+    collect_statements(program.statements, base_dir, &mut visited, &mut merged, None, &mut user_mods)?;
+    rewrite_module_refs(&mut merged, &user_mods);
     Ok(Program { statements: merged })
 }
 
@@ -25,6 +27,7 @@ fn collect_statements(
     visited: &mut HashSet<PathBuf>,
     out: &mut Vec<Stmt>,
     module_ns: Option<&str>,
+    user_mods: &mut HashSet<String>,
 ) -> Result<(), QwError> {
     for stmt in stmts {
         match stmt {
@@ -35,7 +38,7 @@ fn collect_statements(
                         let tokens = Lexer::new(src, &file).tokenize()?;
                         let mod_prog = Parser::new(tokens, &file).parse()?;
                         let mod_name = module.rsplit('.').next().unwrap_or(module).to_string();
-                        collect_statements(mod_prog.statements, base_dir, visited, out, Some(&mod_name))?;
+                        collect_statements(mod_prog.statements, base_dir, visited, out, Some(&mod_name), user_mods)?;
                     }
                     continue;
                 }
@@ -57,11 +60,15 @@ fn collect_statements(
                     )
                 })?;
 
-                let mod_name = Path::new(module)
-                    .file_stem()
-                    .and_then(|s| s.to_str())
+                // `lib.helpers` and `helpers.qw` both use the namespace `helpers`.
+                let mod_name = module
+                    .strip_suffix(".qw")
+                    .unwrap_or(module)
+                    .rsplit('.')
+                    .next()
                     .unwrap_or(module)
                     .to_string();
+                user_mods.insert(mod_name.clone());
 
                 let canon = fs::canonicalize(&mod_path).unwrap_or_else(|_| mod_path.clone());
                 if visited.insert(canon) {
@@ -88,6 +95,7 @@ fn collect_statements(
                         visited,
                         out,
                         Some(&mod_name),
+                        user_mods,
                     )?;
                 }
             }
@@ -312,6 +320,150 @@ fn rewrite_expr(expr: &mut Expr, ns: &str) {
     }
 }
 
+type ExprFn<'a> = &'a mut dyn FnMut(&mut Expr);
+type StmtFn<'a> = &'a mut dyn FnMut(&mut Stmt);
+
+fn walk_stmts(stmts: &mut [Stmt], fs: StmtFn, fe: ExprFn) {
+    for s in stmts.iter_mut() {
+        fs(s);
+        walk_stmt(s, fs, fe);
+    }
+}
+
+fn walk_stmt(s: &mut Stmt, fs: StmtFn, fe: ExprFn) {
+    match s {
+        Stmt::VarDecl { value, .. }
+        | Stmt::ConstDecl { value, .. }
+        | Stmt::Assign { value, .. }
+        | Stmt::FieldAssign { value, .. }
+        | Stmt::Say { expr: value, .. }
+        | Stmt::Throw { expr: value, .. }
+        | Stmt::ExprStmt { expr: value, .. } => walk_expr(value, fs, fe),
+        Stmt::IndexAssign { index, value, .. } => {
+            walk_expr(index, fs, fe);
+            walk_expr(value, fs, fe);
+        }
+        Stmt::If { branches, else_body, .. } => {
+            for (c, b) in branches.iter_mut() {
+                walk_expr(c, fs, fe);
+                walk_stmts(b, fs, fe);
+            }
+            if let Some(b) = else_body {
+                walk_stmts(b, fs, fe);
+            }
+        }
+        Stmt::While { condition, body, .. } => {
+            walk_expr(condition, fs, fe);
+            walk_stmts(body, fs, fe);
+        }
+        Stmt::Repeat { count, body, .. } => {
+            walk_expr(count, fs, fe);
+            walk_stmts(body, fs, fe);
+        }
+        Stmt::For { iterable, body, .. } => {
+            walk_expr(iterable, fs, fe);
+            walk_stmts(body, fs, fe);
+        }
+        Stmt::Match { expr, cases, else_body, .. } => {
+            walk_expr(expr, fs, fe);
+            for c in cases.iter_mut() {
+                if let MatchPattern::Expr(p) = &mut c.pattern {
+                    walk_expr(p, fs, fe);
+                }
+                walk_stmts(&mut c.body, fs, fe);
+            }
+            if let Some(b) = else_body {
+                walk_stmts(b, fs, fe);
+            }
+        }
+        Stmt::TryCatch { try_body, catch_body, .. } => {
+            walk_stmts(try_body, fs, fe);
+            walk_stmts(catch_body, fs, fe);
+        }
+        Stmt::FnDecl { body, .. } => walk_stmts(body, fs, fe),
+        Stmt::Return { value: Some(e), .. } => walk_expr(e, fs, fe),
+        _ => {}
+    }
+}
+
+fn walk_expr(e: &mut Expr, fs: StmtFn, fe: ExprFn) {
+    fe(e);
+    match &mut e.kind {
+        ExprKind::Interp(parts) => {
+            for p in parts.iter_mut() {
+                if let InterpPart::Expr(x) = p {
+                    walk_expr(x, fs, fe);
+                }
+            }
+        }
+        ExprKind::List(items) => items.iter_mut().for_each(|i| walk_expr(i, fs, fe)),
+        ExprKind::Dict(entries) | ExprKind::StructInit { fields: entries, .. } => {
+            entries.iter_mut().for_each(|(_, v)| walk_expr(v, fs, fe))
+        }
+        ExprKind::Index { target, index } => {
+            walk_expr(target, fs, fe);
+            walk_expr(index, fs, fe);
+        }
+        ExprKind::Field { target, .. } => walk_expr(target, fs, fe),
+        ExprKind::EnumVariant { args, .. } | ExprKind::Call { args, .. } | ExprKind::ModuleCall { args, .. } => {
+            args.iter_mut().for_each(|a| walk_expr(a, fs, fe))
+        }
+        ExprKind::MethodCall { receiver, args, .. } => {
+            walk_expr(receiver, fs, fe);
+            args.iter_mut().for_each(|a| walk_expr(a, fs, fe));
+        }
+        ExprKind::Closure { body, .. } => walk_stmts(body, fs, fe),
+        ExprKind::Spawn(inner) => walk_expr(inner, fs, fe),
+        ExprKind::Range { start, end, .. } => {
+            walk_expr(start, fs, fe);
+            walk_expr(end, fs, fe);
+        }
+        ExprKind::Binary { left, right, .. } => {
+            walk_expr(left, fs, fe);
+            walk_expr(right, fs, fe);
+        }
+        ExprKind::Unary { right, .. } => walk_expr(right, fs, fe),
+        _ => {}
+    }
+}
+
+/// `mathx.count` (read) and `mathx.count = 5` (write) on an imported user
+/// module become the namespaced global `mathx__count`.
+fn rewrite_module_refs(stmts: &mut [Stmt], mods: &HashSet<String>) {
+    walk_stmts(
+        stmts,
+        &mut |s: &mut Stmt| {
+            let replacement = match s {
+                Stmt::FieldAssign { target, target_ty, op, field, value, span } if mods.contains(target.as_str()) => {
+                    Some(Stmt::Assign {
+                        name: format!("{}__{}", target, field),
+                        op: *op,
+                        value: value.clone(),
+                        target_ty: target_ty.clone(),
+                        span: *span,
+                    })
+                }
+                _ => None,
+            };
+            if let Some(r) = replacement {
+                *s = r;
+            }
+        },
+        &mut |e: &mut Expr| {
+            let name = match &e.kind {
+                ExprKind::Field { target, field } => match &target.kind {
+                    ExprKind::Ident(m) if mods.contains(m.as_str()) => Some(format!("{}__{}", m, field)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(n) = name {
+                e.kind = ExprKind::Ident(n);
+            }
+        },
+    );
+}
+
 /// Standard library modules, embedded in the qw binary (see std/*.qw).
 fn std_source(module: &str) -> Option<&'static str> {
     match module {
@@ -324,26 +476,24 @@ fn std_source(module: &str) -> Option<&'static str> {
 }
 
 fn find_module_file(base_dir: &Path, module: &str) -> Option<PathBuf> {
-    let direct = if module.ends_with(".qw") {
-        base_dir.join(module)
-    } else {
-        base_dir.join(format!("{}.qw", module))
-    };
+    // Dotted names map to folders: `lib.helpers` -> `lib/helpers.qw`.
+    let stem = module.strip_suffix(".qw").unwrap_or(module).replace('.', "/");
+    let direct = base_dir.join(format!("{}.qw", stem));
     if direct.exists() {
         return Some(direct);
     }
 
-    let in_modules = base_dir.join("modules").join(format!("{}.qw", module));
+    let in_modules = base_dir.join("modules").join(format!("{}.qw", stem));
     if in_modules.exists() {
         return Some(in_modules);
     }
 
-    let in_pkg = base_dir.join("modules").join(module).join(format!("{}.qw", module));
+    let in_pkg = base_dir.join("modules").join(&stem).join(format!("{}.qw", stem));
     if in_pkg.exists() {
         return Some(in_pkg);
     }
 
-    let in_pkg_main = base_dir.join("modules").join(module).join("main.qw");
+    let in_pkg_main = base_dir.join("modules").join(&stem).join("main.qw");
     if in_pkg_main.exists() {
         return Some(in_pkg_main);
     }

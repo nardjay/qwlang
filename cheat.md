@@ -211,3 +211,21 @@ say list.sum_of(xs)             # 15
 - `std.text`: repeat_str, is_blank, pad_left, pad_right, reverse, count_char, index_of, is_palindrome, count_words
 - `std.time`: UTC only. parse("YYYY-MM-DD HH:mm:ss") -> timestamp, add_days, days_between; format(ts, pattern) with YYYY MM DD HH mm ss dddd; year, month, day, hour, minute, second, weekday (0=Sunday), weekday_name, is_leap, human_duration. Example: `time.format(time_now_sec(), "YYYY-MM-DD")`
 - `std.list`: sum_of, max_of, min_of, reverse, has, index_of, take, drop, sort (lists of int). String lists: reverse_str, has_str, index_of_str, sort_str
+
+## 15. Your own files (modules)
+
+Put a file next to your program, for example `mathx.qw`, and import it by name:
+
+```qw
+import mathx          # loads mathx.qw
+import lib.helpers    # loads lib/helpers.qw
+
+say mathx.double(4)
+say helpers.greet("Ana")
+say helpers.count     # a top-level var in helpers.qw
+helpers.count = 9
+```
+
+- The name you call with is the last part of the import (`lib.helpers` is called `helpers`).
+- Files are also found in a `modules/` folder.
+- Functions in an imported file can be called with the module name in front.
