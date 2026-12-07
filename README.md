@@ -166,4 +166,4 @@ node scripts/test-lsp-client.js           # LSP tests (set QW_EXE to the qw bina
 
 ## License
 
-Not yet chosen. Add a `LICENSE` file before accepting outside contributions.
+All rights reserved. See [`LICENSE`](LICENSE). You may not use, copy, modify, or redistribute this code without written permission from the author.
