@@ -138,6 +138,8 @@ say add(2, 3)      # 5
 | `len(x)`      | length of a string or list           |
 | `split(s, " ")` | split text into a list of pieces   |
 | `trim(s)`     | remove spaces at both ends           |
+| `upper(s)`    | convert to UPPERCASE                 |
+| `lower(s)`    | convert to lowercase                 |
 
 ## 12. Example: a calculator
 
@@ -208,4 +210,4 @@ say list.sum_of(xs)             # 15
 - `std.num`: is_even, is_odd, abs_int, max2, min2, clamp, gcd, is_prime, factorial, fib, sign, lcm
 - `std.text`: repeat_str, is_blank, pad_left, pad_right, reverse, count_char, index_of, is_palindrome, count_words
 - `std.time`: UTC only. parse("YYYY-MM-DD HH:mm:ss") -> timestamp, add_days, days_between; format(ts, pattern) with YYYY MM DD HH mm ss dddd; year, month, day, hour, minute, second, weekday (0=Sunday), weekday_name, is_leap, human_duration. Example: `time.format(time_now_sec(), "YYYY-MM-DD")`
-- `std.list`: sum_of, max_of, min_of, reverse, has, index_of, take, drop, sort (lists of int; use `list[int]`)
+- `std.list`: sum_of, max_of, min_of, reverse, has, index_of, take, drop, sort (lists of int). String lists: reverse_str, has_str, index_of_str, sort_str

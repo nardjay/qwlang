@@ -158,6 +158,8 @@ impl SemanticAnalyzer {
         add_builtin("contains", vec![QwType::Str, QwType::Str], QwType::Bool, 2, 2);
         add_builtin("replace", vec![QwType::Str, QwType::Str, QwType::Str], QwType::Str, 3, 3);
         add_builtin("trim", vec![QwType::Str], QwType::Str, 1, 1);
+        add_builtin("upper", vec![QwType::Str], QwType::Str, 1, 1);
+        add_builtin("lower", vec![QwType::Str], QwType::Str, 1, 1);
         add_builtin("substr", vec![QwType::Str, QwType::Int, QwType::Int], QwType::Str, 3, 3);
         add_builtin("chars", vec![QwType::Str], QwType::List(Box::new(QwType::Str)), 1, 1);
         add_builtin("starts_with", vec![QwType::Str, QwType::Str], QwType::Bool, 2, 2);

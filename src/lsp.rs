@@ -274,6 +274,8 @@ join|3|join(list, sep) -> str|Join a list of strings with a separator.
 replace|3|replace(str, from, to) -> str|Replace every occurrence of `from` with `to`.
 contains|3|contains(str, part) -> bool|Whether the string contains the part.
 trim|3|trim(str) -> str|Remove whitespace from both ends.
+upper|3|upper(str) -> str|Convert letters to uppercase.
+lower|3|lower(str) -> str|Convert letters to lowercase.
 substr|3|substr(str, start, length) -> str|Substring starting at index `start` with `length` characters.
 chars|3|chars(str) -> list|List of one-character strings.
 starts_with|3|starts_with(str, prefix) -> bool|Whether the string starts with the prefix.

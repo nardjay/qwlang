@@ -1031,6 +1031,8 @@ impl CodeGenerator {
                     self.emit_expr(&args[2])
                 ),
                 "trim" => format!("({}).trim().to_string()", self.emit_expr(&args[0])),
+                "upper" => format!("({}).to_uppercase()", self.emit_expr(&args[0])),
+                "lower" => format!("({}).to_lowercase()", self.emit_expr(&args[0])),
                 "substr" => format!(
                     "qw_substr(&({}), {}, {})",
                     self.emit_expr(&args[0]),

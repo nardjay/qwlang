@@ -111,3 +111,64 @@ fn sort(xs: list[int]) -> list[int]
     end
     return out
 end
+
+# Same helpers for lists of strings (QW has no generics yet)
+fn reverse_str(xs: list[str]) -> list[str]
+    var out: list[str] = []
+    var i = len(xs) - 1
+    while i >= 0
+        push(out, xs[i])
+        i = i - 1
+    end
+    return out
+end
+
+fn has_str(xs: list[str], v: str) -> bool
+    for x in xs
+        if x == v
+            return true
+        end
+    end
+    return false
+end
+
+fn index_of_str(xs: list[str], v: str) -> int
+    var i = 0
+    for x in xs
+        if x == v
+            return i
+        end
+        i = i + 1
+    end
+    return -1
+end
+
+fn sort_str(xs: list[str]) -> list[str]
+    var out: list[str] = []
+    for x in xs
+        var pos = len(out)
+        var j = 0
+        for y in out
+            if x < y and pos == len(out)
+                pos = j
+            end
+            j = j + 1
+        end
+        var result: list[str] = []
+        var k = 0
+        while k < len(out) + 1
+            if k == pos
+                push(result, x)
+            else
+                if k < pos
+                    push(result, out[k])
+                else
+                    push(result, out[k - 1])
+                end
+            end
+            k = k + 1
+        end
+        out = result
+    end
+    return out
+end
