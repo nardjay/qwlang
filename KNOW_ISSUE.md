@@ -106,7 +106,3 @@ where one exists, and where the fix would go.
 ### 16. HTTPS needs `curl`
 - `http_get` and `http_post` use pure-Rust TCP for `http://`. `https://` shells out to `curl`,
   which must be on PATH.
-
-### 17. Memory on 7 GB machines
-- VS Code needed a pagefile to avoid renderer OOM. The pagefile is now `C:\pagefile.sys`
-  4096 MB / 12288 MB. Don't disable it again.
