@@ -197,6 +197,7 @@ Import a library, then call its functions with the module name in front:
 import std.num
 import std.text
 import std.list
+import std.time
 
 say num.is_prime(97)            # true
 say text.repeat_str("ab", 3)    # ababab
@@ -206,4 +207,5 @@ say list.sum_of(xs)             # 15
 
 - `std.num`: is_even, is_odd, abs_int, max2, min2, clamp, gcd, is_prime
 - `std.text`: repeat_str, is_blank, pad_left, reverse, count_char
+- `std.time`: UTC only. format(ts, pattern) with YYYY MM DD HH mm ss dddd; year, month, day, hour, minute, second, weekday (0=Sunday), weekday_name, is_leap, human_duration. Example: `time.format(time_now_sec(), "YYYY-MM-DD")`
 - `std.list`: sum_of, max_of, min_of (list of int; use `list[int]`)

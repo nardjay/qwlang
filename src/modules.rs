@@ -318,6 +318,7 @@ fn std_source(module: &str) -> Option<&'static str> {
         "std.num" => Some(include_str!("../std/num.qw")),
         "std.text" => Some(include_str!("../std/text.qw")),
         "std.list" => Some(include_str!("../std/list.qw")),
+        "std.time" => Some(include_str!("../std/time.qw")),
         _ => None,
     }
 }

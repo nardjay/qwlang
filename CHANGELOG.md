@@ -4,6 +4,7 @@
 
 ### Added
 - **Standard library** (`std/`, embedded in the binary): `import std.num` (is_even, is_odd, abs_int, max2, min2, clamp, gcd, is_prime), `import std.text` (repeat_str, is_blank, pad_left, reverse, count_char), `import std.list` (sum_of, max_of, min_of). Call as `num.is_prime(7)`. `import` now accepts dotted names.
+- **Date/time library** `std.time` (UTC only): `format(ts, "YYYY-MM-DD HH:mm:ss")`, `year`/`month`/`day`/`hour`/`minute`/`second`, `weekday`, `weekday_name`, `is_leap`, `human_duration`. Verified against Node.js for several timestamps.
 - **Language server upgrade (`qw lsp`)**: live diagnostics on open, change, and save; hover for variables, functions, structs, enums, and builtins; completion (user functions, builtins, variables, struct fields after `.`, enum variants, keywords); signature help with active-parameter tracking.
 - **Semantic symbol table**: `SymbolTable` in `src/semantic.rs`, exported from `src/lib.rs` via `check_with_symbols()`.
 - **VS Code extension 1.1.0** (`editors/vscode/`, packaged as `editors/qw-language-1.1.0.vsix`): dependency-free LSP client, status bar strict/relaxed toggle, run/check/emit/build commands.
