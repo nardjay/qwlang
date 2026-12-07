@@ -14,6 +14,7 @@
 - **Tests**: 18 integration tests in `tests/compiler_tests.rs`, including LSP JSON-RPC checks (`cargo test --test compiler_tests`).
 
 ### Fixed
+- **`http_get` / `http_post` against real servers**: requests used bare line feeds (servers answered `400 Bad Request`) and the header/body split looked only for `\n\n`, so headers leaked into the returned text. Requests now use CRLF with HTTP/1.0, the body is split on `\r\n\r\n`, and chunked responses are decoded (`src/runtime.rs`).
 - **Dotted imports for your own files**: `import lib.helpers` loads `lib/helpers.qw` (namespace is `helpers`). Previously it failed with "Could not find module".
 - **Module variables**: `mod.var` can be read and assigned from the importing file (`mod.var = 9`). Previously "Undefined variable".
 - **String interpolation with nested quotes**: `"{items["a"]}"` no longer ends the string early. Quotes inside `{...}` belong to the expression (`src/lexer.rs`, `interp_span_len`).

@@ -219,6 +219,25 @@ pub fn qw_random_float() -> f64 {
     (qw_random_u64() % 1_000_000) as f64 / 1_000_000.0
 }
 
+fn qw_dechunk(mut rest: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(end) = rest.windows(2).position(|w| w == b"\r\n") {
+        let size_text = String::from_utf8_lossy(&rest[..end]).to_string();
+        let size = usize::from_str_radix(size_text.split(';').next().unwrap_or("").trim(), 16).unwrap_or(0);
+        rest = &rest[end + 2..];
+        if size == 0 {
+            break;
+        }
+        let take = size.min(rest.len());
+        out.extend_from_slice(&rest[..take]);
+        rest = &rest[take..];
+        if rest.starts_with(b"\r\n") {
+            rest = &rest[2..];
+        }
+    }
+    out
+}
+
 fn qw_http_request_raw(method: &str, url: &str, body: Option<&str>) -> String {
     if let Some(rest) = url.strip_prefix("http://") {
         let (host_port, path) = match rest.find('/') {
@@ -234,37 +253,28 @@ fn qw_http_request_raw(method: &str, url: &str, body: Option<&str>) -> String {
             .unwrap_or_else(|e| panic!("QW Runtime Error: Failed to connect to '{}': {}", addr, e));
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
         let payload = body.unwrap_or("");
-        let req = if body.is_some() {
-            format!(
-                "{} {} HTTP/1.1
-Host: {}
-Content-Length: {}
-Connection: close
-
-{}",
-                method, path, host_port, payload.len(), payload
-            )
-        } else {
-            format!(
-                "{} {} HTTP/1.1
-Host: {}
-Connection: close
-
-",
-                method, path, host_port
-            )
-        };
+        let mut req = format!("{} {} HTTP/1.0\r\nHost: {}\r\nConnection: close\r\n", method, path, host_port);
+        if body.is_some() {
+            req.push_str(&format!("Content-Length: {}\r\n", payload.len()));
+        }
+        req.push_str("\r\n");
+        req.push_str(payload);
         stream.write_all(req.as_bytes())
             .unwrap_or_else(|e| panic!("QW Runtime Error: HTTP write failed: {}", e));
         let mut resp = Vec::new();
         let _ = stream.read_to_end(&mut resp);
-        let text = String::from_utf8_lossy(&resp).to_string();
-        if let Some(idx) = text.find("
-
-") {
-            return text[idx + 4..].to_string();
+        let split = resp.windows(4).position(|w| w == b"\r\n\r\n").map(|i| (i, 4))
+            .or_else(|| resp.windows(2).position(|w| w == b"\n\n").map(|i| (i, 2)));
+        let (head_end, skip) = match split {
+            Some(v) => v,
+            None => return String::from_utf8_lossy(&resp).to_string(),
+        };
+        let head = String::from_utf8_lossy(&resp[..head_end]).to_ascii_lowercase();
+        let rest = &resp[head_end + skip..];
+        if head.lines().any(|l| l.starts_with("transfer-encoding:") && l.contains("chunked")) {
+            return String::from_utf8_lossy(&qw_dechunk(rest)).to_string();
         }
-        return text;
+        return String::from_utf8_lossy(rest).to_string();
     }
 
     // Fallback to curl only for HTTPS when available
