@@ -1,5 +1,6 @@
 use std::env;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
@@ -273,7 +274,16 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
     };
     let bin_path = build_dir.join(bin_name);
 
-    fs::write(&rs_path, rust_code).map_err(|e| {
+    // Skip rustc when the generated code and settings are unchanged since the last build.
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (rust_code.as_str(), opt_level, os).hash(&mut hasher);
+    let stamp = format!("{:016x}", hasher.finish());
+    let stamp_path = build_dir.join(format!("{}.stamp", stem));
+    if bin_path.exists() && fs::read_to_string(&stamp_path).ok().as_deref() == Some(stamp.as_str()) {
+        return Ok(bin_path);
+    }
+
+    fs::write(&rs_path, &rust_code).map_err(|e| {
         QwError::new(
             ErrorCategory::Io,
             format!("Failed to write generated Rust file: {}", e),
@@ -316,6 +326,7 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
             0,
         ));
     }
+    let _ = fs::write(&stamp_path, &stamp);
 
     Ok(bin_path)
 }
