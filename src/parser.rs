@@ -60,6 +60,14 @@ impl Parser {
             TokenKind::Struct => self.parse_struct_decl(),
             TokenKind::Enum => self.parse_enum_decl(),
             TokenKind::Fn => self.parse_fn_decl(),
+            TokenKind::Ident(w) if w.as_str() == "private" && matches!(self.tokens.get(self.pos + 1).map(|t| &t.kind), Some(TokenKind::Fn)) => {
+                self.advance(); // consume 'private'
+                let mut stmt = self.parse_fn_decl()?;
+                if let Stmt::FnDecl { private, .. } = &mut stmt {
+                    *private = true;
+                }
+                Ok(stmt)
+            }
             TokenKind::Return => self.parse_return(),
             TokenKind::Import => self.parse_import(),
             _ => self.parse_assign_or_expr(span),
@@ -531,6 +539,7 @@ impl Parser {
             return_ty,
             body,
             span,
+            private: false,
         })
     }
 

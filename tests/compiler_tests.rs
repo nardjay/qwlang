@@ -811,3 +811,30 @@ fn test_lsp_utf16_columns_and_string_request_ids() {
     assert_eq!(request_id(r#"{"id":42,"method":"x"}"#), "42");
     assert_eq!(request_id(r#"{"id":null}"#), "null");
 }
+
+#[test]
+fn test_private_module_fn_is_hidden_from_importers() {
+    use qw::modules::resolve_imports_warn;
+    use qw::parser::Parser;
+    use qw::lexer::Lexer;
+    let dir = env::temp_dir().join("qw_test_private");
+    let _ = fs::create_dir_all(&dir);
+    fs::write(dir.join("util.qw"), "fn hidden(x: int) -> int\n    return x + 1\nend\n\nprivate fn secret(x: int) -> int\n    return x * 2\nend\n\nfn open_api(x: int) -> int\n    return secret(x)\nend\n").unwrap();
+    let file_of = |name: &str, src: &str| {
+        let main = dir.join(name);
+        fs::write(&main, src).unwrap();
+        let file = main.to_str().unwrap().to_string();
+        let prog = Parser::new(Lexer::new(src, &file).tokenize().unwrap(), &file).parse().unwrap();
+        resolve_imports_warn(prog, &file)
+    };
+    // Calling a private module function with dot syntax is an error.
+    let err = file_of("main_a.qw", "import util\nsay util.secret(1)\n").unwrap_err();
+    assert!(err.to_string().contains("'secret' is private to module 'util'"), "{}", err);
+    // A bare name does not resolve to a private module function.
+    let b_src = "import util\nsay secret(1)\n";
+    let b_file = dir.join("main_b.qw");
+    fs::write(&b_file, b_src).unwrap();
+    assert!(qw::check_source(b_src, b_file.to_str().unwrap(), false).is_err());
+    // Public functions still work, and so do private calls inside the module.
+    assert!(file_of("main_c.qw", "import util\nsay util.open_api(1)\nsay util.hidden(1)\n").is_ok());
+}

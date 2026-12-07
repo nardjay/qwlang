@@ -42,9 +42,54 @@ pub fn resolve_imports_warn(program: Program, entry_file: &str) -> Result<(Progr
         &mut warnings,
     )?;
     rewrite_module_refs(&mut merged, &user_mods);
+    check_private_calls(&mut merged, entry_file)?;
     let entry_name = display_name(entry_path);
     warnings.extend(name_clash_warnings(&merged, &entry_fns, &entry_name));
     Ok((Program { statements: merged }, warnings))
+}
+
+/// Reject `mod.fn()` calls to a `private fn` from outside that module.
+fn check_private_calls(merged: &mut [Stmt], entry_file: &str) -> Result<(), QwError> {
+    let private: HashSet<String> = merged
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::FnDecl { name, owner_struct: None, private: true, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    if private.is_empty() {
+        return Ok(());
+    }
+    for s in merged.iter_mut() {
+        let ctx: Option<String> = match &*s {
+            Stmt::FnDecl { name, .. } => name.split_once("__").map(|(ns, _)| ns.to_string()),
+            _ => None,
+        };
+        let mut err: Option<QwError> = None;
+        let mut fs = |_: &mut Stmt| {};
+        let mut fe = |e: &mut Expr| {
+            if err.is_some() {
+                return;
+            }
+            if let ExprKind::ModuleCall { module, func, .. } = &e.kind {
+                let full = format!("{}__{}", module, func);
+                if private.contains(&full) && ctx.as_deref() != Some(module.as_str()) {
+                    err = Some(QwError::new(
+                        ErrorCategory::Semantic,
+                        format!("'{}' is private to module '{}'", func, module),
+                        entry_file.to_string(),
+                        e.span.line,
+                        e.span.column,
+                    ));
+                }
+            }
+        };
+        walk_stmts(std::slice::from_mut(s), &mut fs, &mut fe);
+        if let Some(e) = err {
+            return Err(e);
+        }
+    }
+    Ok(())
 }
 
 /// Warn when a module function's bare name is also used by the main file or another module.
@@ -53,7 +98,7 @@ fn name_clash_warnings(merged: &[Stmt], entry_fns: &HashSet<String>, entry_file:
     let mut warnings = Vec::new();
     let mut by_bare: Vec<(String, Vec<String>)> = Vec::new();
     for s in merged {
-        if let Stmt::FnDecl { name, owner_struct: None, .. } = s {
+        if let Stmt::FnDecl { name, owner_struct: None, private: false, .. } = s {
             if let Some((ns, bare)) = name.split_once("__") {
                 if entry_fns.contains(bare) {
                     warnings.push(format!(
@@ -239,6 +284,7 @@ fn collect_statements(
                 return_ty,
                 mut body,
                 span,
+                private,
             } => {
                 if let Some(ns) = module_ns {
                     let namespaced = if let Some(ref owner) = owner_struct {
@@ -254,6 +300,7 @@ fn collect_statements(
                         return_ty,
                         body,
                         span,
+                        private,
                     });
                 } else {
                     out.push(Stmt::FnDecl {
@@ -263,6 +310,7 @@ fn collect_statements(
                         return_ty,
                         body,
                         span,
+                        private,
                     });
                 }
             }

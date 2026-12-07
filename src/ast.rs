@@ -184,6 +184,8 @@ pub enum Stmt {
         return_ty: QwType,
         body: Vec<Stmt>,
         span: Span,
+        // private fn in a module: callable only from inside that module.
+        private: bool,
     },
     Return {
         value: Option<Expr>,

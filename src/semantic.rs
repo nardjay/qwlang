@@ -89,6 +89,8 @@ pub struct SemanticAnalyzer {
     hidden_scopes: Vec<HashMap<String, QwType>>,
     var_unified: HashMap<String, QwType>,
     functions: HashMap<String, FnSig>,
+    // Module functions marked `private fn`; bare-name lookup never resolves to them.
+    private_fns: HashSet<String>,
     structs: HashMap<String, HashMap<String, QwType>>,
     enums: HashMap<String, HashMap<String, Vec<QwType>>>,
     in_function: bool,
@@ -177,6 +179,7 @@ impl SemanticAnalyzer {
             hidden_scopes: Vec::new(),
             var_unified: HashMap::new(),
             functions,
+            private_fns: HashSet::new(),
             structs: HashMap::new(),
             enums: HashMap::new(),
             in_function: false,
@@ -339,9 +342,13 @@ impl SemanticAnalyzer {
                 params,
                 return_ty,
                 span,
+                private,
                 ..
             } = stmt
             {
+                if *private {
+                    self.private_fns.insert(name.clone());
+                }
                 if self.functions.contains_key(name) {
                     return Err(self.error(
                         format!("Function '{}' is already defined", name),
@@ -910,7 +917,7 @@ impl SemanticAnalyzer {
         let matches: Vec<&String> = self
             .functions
             .keys()
-            .filter(|k| k.ends_with(&suffix))
+            .filter(|k| k.ends_with(&suffix) && !self.private_fns.contains(*k))
             .collect();
         if matches.len() == 1 {
             Some(matches[0].clone())

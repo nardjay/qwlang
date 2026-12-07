@@ -27,7 +27,7 @@ Every fixed bug gets a regression test in `tests/compiler_tests.rs` before it is
 | D7 | Moderate | JSON-RPC fields are read by substring search; string ids containing commas break | Fixed |
 | N1 | Minor | `"{"q"}"`: a quote right after `{` ends the string (item 7) | Documented |
 | N2 | Minor | Closures need explicit `-> fn(T) -> R` types (item 6) | Documented |
-| N3 | Minor | No export control; module functions are public (item 19) | Open (syntax decision) |
+| N3 | Minor | No export control; module functions are public (item 19) | Partly fixed: `private fn` added; bare calls to public functions still work |
 | N4 | Minor | HTTPS needs `curl` on PATH (item 16) | Documented |
 | N5 | Minor | LSP lacks go-to-definition, rename, and references (item 11) | Open |
 | N6 | Minor | Empty `list` in strict mode needs a type annotation | Documented |
@@ -73,9 +73,9 @@ Every fixed bug gets a regression test in `tests/compiler_tests.rs` before it is
 - Top-level variables in an imported file can be read and assigned as `mod.var`.
 - Covered by `test_multi_file_dotted_import_and_module_vars` in `tests/compiler_tests.rs`.
 
-### 19. No export control (open)
-- Every top-level function in an imported file is public. There is no `private` keyword or `_` convention yet.
-- Imported functions are also callable without the module prefix (`double(4)` as well as `mathx.double(4)`).
+### 19. Export control (partly fixed)
+- **Fixed**: `private fn helper()` in a module hides it from importers. `util.helper()` is an error and a bare `helper()` does not resolve. The module's own code can still call it.
+- **Open**: every other top-level function in an imported file is public, and imported functions are also callable without the module prefix (`double(4)` as well as `mathx.double(4)`). Removing the bare form would break existing code, so it needs a decision.
 
 
 ## OS / freestanding mode (`--os`)

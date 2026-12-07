@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **`private fn`** in a module: `util.helper()` from another file and bare `helper()` both fail with a clear error; the module can still call its own private functions. Regression test `test_private_module_fn_is_hidden_from_importers`.
 - **Standard library** (`std/`, embedded in the binary): `std.num` (is_even, is_odd, abs_int, max2, min2, clamp, gcd, is_prime, factorial, fib, sign, lcm), `std.text` (repeat_str, is_blank, pad_left, pad_right, reverse, count_char, index_of, is_palindrome, count_words), `std.list` (sum_of, max_of, min_of, reverse, has, index_of, take, drop, sort for int lists; reverse_str, has_str, index_of_str, sort_str for string lists); new builtins `upper` and `lower`, `std.time` (UTC: format, parse, add_days, days_between, year/month/day/hour/minute/second, weekday, is_leap, human_duration). Call as `num.is_prime(7)`. `import` accepts dotted names.
 - **Date/time library** `std.time` (UTC only): `format(ts, "YYYY-MM-DD HH:mm:ss")`, `year`/`month`/`day`/`hour`/`minute`/`second`, `weekday`, `weekday_name`, `is_leap`, `human_duration`. Verified against Node.js for several timestamps.
 - **Language server upgrade (`qw lsp`)**: live diagnostics on open, change, and save; hover for variables, functions, structs, enums, and builtins; completion (user functions, builtins, variables, struct fields after `.`, enum variants, keywords); signature help with active-parameter tracking.
