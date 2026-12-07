@@ -36,6 +36,14 @@ impl Parser {
 
     fn parse_statement(&mut self) -> Result<Stmt, QwError> {
         let span = self.current_span();
+        if let TokenKind::Ident(word) = self.peek_kind() {
+            if word == "elsif" || word == "elif" {
+                return Err(self.error(
+                    format!("QW has no '{}'. Write 'else if' instead (one shared 'end').", word),
+                    span,
+                ));
+            }
+        }
         match self.peek_kind() {
             TokenKind::Var => self.parse_var_decl(),
             TokenKind::Const => self.parse_const_decl(),

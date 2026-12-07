@@ -27,11 +27,9 @@ where one exists, and where the fix would go.
 
 ## Syntax
 
-### 5. `elsif` gives a misleading error
-- **Symptom**: `elsif` gives a generic parser error (`Expected end of statement`) that doesn't
-  mention the keyword. The language uses two words, `else if`, with a single shared `end`.
-- **Workaround**: write `else if`.
-- **Fix**: add a parser hint for `elsif` in `src/parser.rs`.
+### 5. `elsif` gives a misleading error (fixed)
+- **Fixed**: `src/parser.rs` `parse_statement` now reports "QW has no 'elsif'. Write 'else if' instead
+  (one shared 'end')." Use `else if` in your code.
 
 ### 6. Closures need explicit function types
 - Closures need explicit function types. Declare them as `-> fn(T) -> R` (see `cheat.md`).
@@ -66,9 +64,8 @@ where one exists, and where the fix would go.
 - Text sync is full-document on every change, which is fine for small files but not large ones.
 - Signature help for user functions shows no doc comments.
 
-### 12. Stale extension folders
-- `%USERPROFILE%\.vscode\extensions\qw.qw-language-1.0.0` and `1.0.1` are still installed next to
-  `1.1.0`. VS Code loads the newest, but the old folders can be deleted.
+### 12. Stale extension folders (fixed)
+- Old `qw.qw-language-1.0.0` and `1.0.1` folders have been deleted. Only `1.1.0` remains.
 
 ### 13. Running `qw.exe` locks the file
 - Replacing `%USERPROFILE%\.cargo\bin\qw.exe` can fail while a `qw` process (often the LSP
@@ -76,11 +73,9 @@ where one exists, and where the fix would go.
 
 ## Environment
 
-### 14. Two different `qw` programs on this machine
-- `%USERPROFILE%\.cargo\bin\qw.exe` is QW 4.0.0 (this project).
-- `%USERPROFILE%\AppData\Local\Programs\qw\qw.exe` is an older, unrelated `qw` 0.8.5. Remove it
-  from PATH or delete it. Keep `.cargo\bin` first.
-- The `Desktop\qw` PATH entry is dead and should be removed.
+### 14. Two different `qw` programs on this machine (fixed)
+- The old QW 0.8.5 `qw.exe` and its PATH entries have been removed. Only
+  `%USERPROFILE%\.cargo\bin\qw.exe` (QW 4.0.0) is on PATH.
 
 ### 15. Toolchain is GNU, not MSVC
 - The Rust toolchain is `stable-x86_64-pc-windows-gnu`. MSVC is not installed because the VS
