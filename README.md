@@ -1,56 +1,169 @@
-# QW Programming Language (v4.0.0)
+# QW Programming Language
 
-**QW v4.0.0** compiles ahead-of-time to safe, native Rust (`-C opt-level=3`) with Python-like readability and static type inference.
+QW is a small, Python-style language that compiles to Rust. You write `.qw` files; the compiler
+type-checks them, generates Rust, and calls `rustc` to produce a native program.
 
-## What's New in v4.0.0
+> **Status: early, experimental (v4.0.0).** QW works for small programs and teaching, but it is
+> not production-ready. The known gaps are listed honestly below and in
+> [`KNOW_ISSUE.md`](KNOW_ISSUE.md).
 
-- **Range Loops**: `for i in 0..10` and `for i in 0..=10` compile to zero-allocation native Rust range loops.
-- **Constants (`const`)**: `const MAX_USERS = 100` emits immutable Rust `let` bindings.
-- **Full Module Namespacing**: Imported `struct`, `enum`, top-level `var`, and `fn` declarations are isolated by module namespace.
-- **Pure-Rust HTTP Client (`http_get`, `http_post`)**: Uses `std::net::TcpStream` for `http://` URLs with zero external dependencies (`curl` is only used as a fallback for `https://`).
+```qw
+var name = input("Name? ")
+say "Hello, {name}!"
 
-## Documentation
+fn add(a: int, b: int) -> int
+    return a + b
+end
 
-- [`cheat.md`](cheat.md) — beginner guide: variables, input, `if`, loops, functions, and a calculator
-- [`CHANGELOG.md`](CHANGELOG.md) — release notes
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — compiler pipeline, code generation, LSP, and editor layout
-- [`KNOW_ISSUE.md`](KNOW_ISSUE.md) — open bugs and workarounds
-- [`PROJECT_STATE.md`](PROJECT_STATE.md) — current status, verification results, and next steps
-- [`OS_ROADMAP.md`](OS_ROADMAP.md) — plan for bare-metal / OS work
-- [`AGENTS.md`](AGENTS.md) — notes for contributors and coding agents
+say add(2, 3)
+```
 
-## CLI Reference
+```
+$ qw run hello.qw
+Name? Ada
+Hello, Ada!
+5
+```
 
-- `qw` / `qw repl` — Interactive REPL
-- `qw run <file.qw> [--strict]` — Compile and execute
-- `qw build <file.qw> [--strict]` — Compile optimized (`-C opt-level=3`) native binary
-- `qw check <file.qw> [--strict]` — Type-check and validate without compiling
-- `qw emit <file.qw> [--strict]` — Print generated Rust source
-- `qw fmt <file.qw>` — Format `.qw` source in place
-- `qw new <name>` — Scaffold a project with `qw.toml` (Cargo bridge)
-- `qw install <git_url>` — Clone a `.qw` module into `modules/`
-- `qw lsp` — Start stdio Language Server Protocol (JSON-RPC): live diagnostics, hover, completion
+## How it works
 
-## Editor Support
+```
+.qw source → lexer → parser → semantic analysis → Rust codegen → rustc → native binary
+```
 
-Everything VS Code needs ships in this repo — no marketplace required.
+- The compiler is a single Rust crate with **no external crate dependencies**.
+- `--strict` turns on a static-typing check that rejects any dynamic (`QwValue`) fallback.
+- The language server (`qw lsp`) reuses the same front end, so editor errors match `qw check`.
 
-| Path | What it does |
+Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
+## Requirements
+
+- Rust toolchain (`rustup`). On Windows this repo was built with `stable-x86_64-pc-windows-gnu`.
+  The MSVC toolchain was not tested.
+- `curl` on your PATH, only if your program uses `https://` URLs.
+- For `qw build --os` only: the `x86_64-unknown-none` target (`rustup target add x86_64-unknown-none`).
+
+## Install
+
+```sh
+git clone <this-repo-url> QWLANG
+cd QWLANG
+cargo build --release
+```
+
+Then put `target/release/qw` (or `qw.exe` on Windows) on your PATH. On Windows,
+`cargo install --path .` puts it in `%USERPROFILE%\.cargo\bin`, which rustup already adds to PATH.
+
+Check it works:
+
+```sh
+qw version
+```
+
+## Quick start
+
+```sh
+qw run examples/quickstart.qw       # compile and run
+qw check examples/calculator.qw     # type-check only
+qw check --strict examples/simple.qw
+qw build examples/simple.qw         # produces an executable
+qw emit examples/simple.qw          # print the generated Rust
+```
+
+For a beginner tutorial, read [`cheat.md`](cheat.md).
+
+## Language at a glance
+
+| Feature | Example |
 | --- | --- |
-| `editors/vscode/` | QW extension: grammar, language config, dependency-free LSP client |
-| `editors/qw-language-1.1.0.vsix` | Same extension packaged; `code --install-extension editors/qw-language-1.1.0.vsix` |
-| `editors/qw-fileicon-preview.png` | The violet `qw` icon look (`~\AppData\Local\QW\icons\qw.ico` is installed for Explorer) |
-| `.vscode/tasks.json` | Run / Check / Emit Rust / Build binary / OS kernel / Format + a QW problem matcher |
-| `run-qw.bat` | Drag a `.qw` file onto it, or use the Explorer "Run with QW" menu entry |
-| `scripts/test-lsp-client.js` | Drives the real `qw lsp` binary through the extension client with a stubbed VS Code API |
+| Output | `say "x = {x}"` |
+| Input | `var s = input("prompt ")` (returns text; use `num(s)` for numbers) |
+| Variables / constants | `var n = 1`, `const MAX = 100` |
+| Conditionals | `if … else if … else … end` (there is no `elsif`) |
+| Loops | `while`, `for i in 0..10`, `for i in 0..=10`, `repeat` |
+| Functions | `fn add(a: int, b: int) -> int … end` |
+| Closures | give the function type: `var f: fn(int) -> int = fn(x: int) -> int … end` |
+| Structs / enums / `match` | supported; see `examples/v4_features.qw` |
+| Dictionaries | `var d = {"a": 1}`; `d["a"]`, `d.a`, `d["b"] = 2`, `len(d)` |
+| Concurrency | `spawn` and `join_task` |
+| HTTP | `http_get`, `http_post` (`http://` in pure Rust; `https://` via `curl`) |
+| Modules | `qw install <git_url>` clones a module into `modules/` |
 
-With the extension installed and the window reloaded:
+Integer division truncates: `7 / 2` is `3`. Use `7.0 / 2.0` for `3.5`.
 
-- **Diagnostics as you type**, with the same messages as `qw check` (`[Semantic Error]`, `[Unused Variable]`, …)
-- **Hover** shows inferred variable types, function signatures, and struct/enum layouts
-- **Completion** offers your own functions, struct fields after `.`, local variables, builtins, and keywords
-- **Status bar** shows `QW: strict` / `QW: relaxed` (click to toggle) and `✓ QW clean` / `✗ N error(s)`
-- **Commands** (`Ctrl+Shift+P`): Run, Run (relaxed), Check, Emit Rust, Build Binary, New Project, Show output, Restart language server
+## CLI
+
+| Command | What it does |
+| --- | --- |
+| `qw` / `qw repl` | Interactive REPL |
+| `qw run <file.qw> [--strict]` | Compile and execute |
+| `qw build <file.qw> [--strict]` | Build an optimized native executable |
+| `qw check <file.qw> [--strict]` | Type-check without building |
+| `qw emit <file.qw> [--strict]` | Print the generated Rust |
+| `qw fmt <file.qw>` | Format a file in place |
+| `qw new <name>` | Scaffold a project with `qw.toml` |
+| `qw install <git_url>` | Install a module repository |
+| `qw lsp` | Start the language server (stdio) |
+| `qw emit --os` / `qw build --os` | Freestanding `no_std` output (experimental, see below) |
+
+`--strict` rejects dynamic fallbacks. It currently rejects dictionaries with mixed value types
+(see [`KNOW_ISSUE.md`](KNOW_ISSUE.md) #1).
+
+## Editor support (VS Code)
+
+The extension is in `editors/vscode/`. A packaged copy is `editors/qw-language-1.1.0.vsix`:
+
+```sh
+code --install-extension editors/qw-language-1.1.0.vsix
+```
+
+Then run **Developer: Reload Window**. You get:
+
+- Syntax highlighting and a `.qw` file icon
+- Live diagnostics (same messages as `qw check`)
+- Hover for types, function signatures, and struct/enum layouts
+- Completion for functions, struct fields after `.`, locals, builtins, and keywords
+- Signature help for functions
+- A status bar item showing strict/relaxed mode and the error count
+- Commands: Run, Check, Emit Rust, Build Binary, Restart Language Server, Show Output
 
 Settings: `qw.compilerPath`, `qw.strictByDefault`, `qw.hover`, `qw.completion`.
-- `qw version` / `qw help`
+
+`.vscode/tasks.json` provides Run / Check / Build tasks, and `run-qw.bat` runs a file from
+Explorer. The LSP has no go-to-definition, rename, or formatting yet.
+
+## Known limitations
+
+These are real and tracked in [`KNOW_ISSUE.md`](KNOW_ISSUE.md):
+
+- **Dictionaries are partly working.** Mixed-value dicts fail `--strict`. `var d: dict[str, int] = …`
+  does not parse. Only string keys are supported.
+- **`elsif` gives a vague error.** Use `else if`.
+- **`--os` is Stage 0 only.** It emits a `no_std` library with a COM1 serial driver. It does not
+  yet produce a bootable image, and it has not been run in QEMU or on hardware.
+- **Limited test coverage.** `cargo test --test compiler_tests` covers 18 cases. The LSP is tested
+  with `node scripts/test-lsp-client.js`.
+- **Generated code requires `rustc`.** Each `run`/`build` calls the Rust toolchain, so compile
+  times are those of `rustc`.
+
+## Project docs
+
+- [`cheat.md`](cheat.md) — beginner guide
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — pipeline, code layout, LSP
+- [`KNOW_ISSUE.md`](KNOW_ISSUE.md) — open bugs and workarounds
+- [`PROJECT_STATE.md`](PROJECT_STATE.md) — current status and roadmap
+- [`CHANGELOG.md`](CHANGELOG.md) — release notes
+- [`OS_ROADMAP.md`](OS_ROADMAP.md) — plan for bare-metal work
+- [`AGENTS.md`](AGENTS.md) — notes for contributors and coding agents
+
+## Testing
+
+```sh
+cargo test --test compiler_tests          # 18 compiler tests
+node scripts/test-lsp-client.js           # LSP tests (set QW_EXE to the qw binary)
+```
+
+## License
+
+Not yet chosen. Add a `LICENSE` file before accepting outside contributions.
