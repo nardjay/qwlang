@@ -5,7 +5,7 @@ where one exists, and where the fix would go.
 
 ## Dictionaries
 
-### 1. Strict mode with mixed-type dicts (fixed)
+### 1. Strict mode with mixed-type dicts
 - `var d = {"a": 1, "b": "x", "c": true}` now passes `qw check --strict`. Reads, writes, `d.key`, and
   `len(d)` work in strict mode. Values are stored as `QwValue`, so you must handle a value's type yourself.
 
@@ -13,7 +13,7 @@ where one exists, and where the fix would go.
 - `var d: dict[str, int] = {"a": "x"}` parses and passes `--strict`, but `"x"` is not rejected.
   Only the syntax is accepted.
 
-### 3. Integer dict keys (fixed)
+### 3. Integer dict keys
 - `d[5] = "five"` and `d[5]` work. Int keys are stored as decimal text, so `d[5]` and `d["5"]` are the same entry.
 
 ### 4. Dict behaviour
@@ -22,10 +22,10 @@ where one exists, and where the fix would go.
 
 ## Syntax
 
-### 5. `elsif` (fixed)
+### 5. `elsif`
 - `elsif` is an alias for `else if`. The lexer rewrites it (`src/lexer.rs`), so `if / elsif / else / end` works.
 
-### 6a. Functions cannot read top-level variables (fixed)
+### 6a. Functions cannot read top-level variables
 - Functions only see their own parameters and locals. Reading a top-level `var` inside a function
   is now a semantic error that says so. Pass the value as a parameter instead.
 
@@ -47,7 +47,7 @@ where one exists, and where the fix would go.
 
 ## Modules
 
-### 18. Dotted imports and module variables (fixed)
+### 18. Dotted imports and module variables
 - `import lib.helpers` loads `lib/helpers.qw`; the namespace is the last segment (`helpers.greet(...)`).
 - Top-level variables in an imported file can be read and assigned as `mod.var`.
 - Covered by `test_multi_file_dotted_import_and_module_vars` in `tests/compiler_tests.rs`.
@@ -85,7 +85,7 @@ where one exists, and where the fix would go.
 - Text sync is full-document on every change, which is fine for small files but not large ones.
 - Signature help for user functions shows no doc comments.
 
-### 12. Stale extension folders (fixed)
+### 12. Stale extension folders
 - Old `qw.qw-language-1.0.0` and `1.0.1` folders have been deleted. Only `1.1.0` remains.
 
 ### 13. Running `qw.exe` locks the file
@@ -94,7 +94,7 @@ where one exists, and where the fix would go.
 
 ## Environment
 
-### 14. Two different `qw` programs on this machine (fixed)
+### 14. Two different `qw` programs on this machine
 - The old QW 0.8.5 `qw.exe` and its PATH entries have been removed. Only
   `%USERPROFILE%\.cargo\bin\qw.exe` (QW 4.0.0) is on PATH.
 
