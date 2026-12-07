@@ -705,3 +705,24 @@ fn test_multi_file_dotted_import_and_module_vars() {
     let res = check_source(&src, main.to_str().unwrap(), true);
     assert!(res.is_ok(), "check failed: {:?}", res.err().map(|e| e.to_string()));
 }
+
+#[test]
+fn test_import_clash_and_cycle_warnings() {
+    use qw::modules::resolve_imports_warn;
+    use qw::parser::Parser;
+    use qw::lexer::Lexer;
+    let dir = env::temp_dir().join("qw_test_warnings");
+    let _ = fs::create_dir_all(&dir);
+    fs::write(dir.join("util.qw"), "import other\nfn greet(name: str) -> str\n    return name\nend\n").unwrap();
+    fs::write(dir.join("other.qw"), "import util\nfn tick() -> int\n    return 1\nend\n").unwrap();
+    fs::write(dir.join("util2.qw"), "fn greet(name: str) -> str\n    return name\nend\n").unwrap();
+    let main = dir.join("main.qw");
+    let src = "import util\nimport util2\nfn greet(name: str) -> str\n    return name\nend\nsay greet(\"x\")\n";
+    fs::write(&main, src).unwrap();
+    let file = main.to_str().unwrap();
+    let prog = Parser::new(Lexer::new(src, file).tokenize().unwrap(), file).parse().unwrap();
+    let (_, warnings) = resolve_imports_warn(prog, file).unwrap();
+    assert!(warnings.iter().any(|w| w.contains("'greet' is defined in main.qw and in module 'util'")), "{:?}", warnings);
+    assert!(warnings.iter().any(|w| w.contains("'greet' is defined in modules")), "{:?}", warnings);
+    assert!(warnings.iter().any(|w| w.contains("import cycle: util.qw -> other.qw -> util.qw")), "{:?}", warnings);
+}

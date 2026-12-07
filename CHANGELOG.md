@@ -14,6 +14,7 @@
 - **Tests**: 18 integration tests in `tests/compiler_tests.rs`, including LSP JSON-RPC checks (`cargo test --test compiler_tests`).
 
 ### Fixed
+- **Import warnings**: `qw check`, `qw run`, and `qw build` now warn when a module function's bare name clashes with a function in the main file or another module (the main file's version wins for bare calls). Import cycles that don't reach the main file print a warning but still run. A cycle back into the main file is a hard error with a clear message (`src/modules.rs`, `src/lib.rs`).
 - **`http_get` / `http_post` against real servers**: requests used bare line feeds (servers answered `400 Bad Request`) and the header/body split looked only for `\n\n`, so headers leaked into the returned text. Requests now use CRLF with HTTP/1.0, the body is split on `\r\n\r\n`, and chunked responses are decoded (`src/runtime.rs`).
 - **Dotted imports for your own files**: `import lib.helpers` loads `lib/helpers.qw` (namespace is `helpers`). Previously it failed with "Could not find module".
 - **Module variables**: `mod.var` can be read and assigned from the importing file (`mod.var = 9`). Previously "Undefined variable".

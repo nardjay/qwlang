@@ -43,7 +43,10 @@ fn compile_to_rust_with_mode(
 
     let mut parser = Parser::new(tokens, file);
     let program = parser.parse()?;
-    let mut program = resolve_imports(program, file)?;
+    let (mut program, warnings) = modules::resolve_imports_warn(program, file)?;
+    for w in &warnings {
+        eprintln!("{}", w);
+    }
 
     let mut analyzer = SemanticAnalyzer::new(file, strict);
     let uses_dyn = analyzer.analyze(&mut program)?;
@@ -58,7 +61,10 @@ pub fn check_source(source: &str, file: &str, strict: bool) -> Result<(), QwErro
 
     let mut parser = Parser::new(tokens, file);
     let program = parser.parse()?;
-    let mut program = resolve_imports(program, file)?;
+    let (mut program, warnings) = modules::resolve_imports_warn(program, file)?;
+    for w in &warnings {
+        eprintln!("{}", w);
+    }
 
     let mut analyzer = SemanticAnalyzer::new(file, strict);
     analyzer.analyze(&mut program)?;

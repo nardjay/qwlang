@@ -8,26 +8,89 @@ use crate::lexer::Lexer;
 use crate::parser::Parser;
 
 pub fn resolve_imports(program: Program, entry_file: &str) -> Result<Program, QwError> {
+    resolve_imports_warn(program, entry_file).map(|(p, _)| p)
+}
+
+/// Like `resolve_imports`, but also returns warnings (import cycles, function name clashes).
+pub fn resolve_imports_warn(program: Program, entry_file: &str) -> Result<(Program, Vec<String>), QwError> {
     let mut visited = HashSet::new();
     let entry_path = Path::new(entry_file);
-    if let Ok(canon) = fs::canonicalize(entry_path) {
-        visited.insert(canon);
-    }
+    let entry_canon = fs::canonicalize(entry_path).unwrap_or_else(|_| entry_path.to_path_buf());
+    visited.insert(entry_canon.clone());
+    let mut stack = vec![entry_canon];
     let base_dir = entry_path.parent().unwrap_or_else(|| Path::new("."));
+    let entry_fns: HashSet<String> = program
+        .statements
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::FnDecl { name, owner_struct: None, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
     let mut merged = Vec::new();
     let mut user_mods = HashSet::new();
-    collect_statements(program.statements, base_dir, &mut visited, &mut merged, None, &mut user_mods)?;
+    let mut warnings = Vec::new();
+    collect_statements(
+        program.statements,
+        base_dir,
+        &mut visited,
+        &mut stack,
+        &mut merged,
+        None,
+        &mut user_mods,
+        &mut warnings,
+    )?;
     rewrite_module_refs(&mut merged, &user_mods);
-    Ok(Program { statements: merged })
+    let entry_name = display_name(entry_path);
+    warnings.extend(name_clash_warnings(&merged, &entry_fns, &entry_name));
+    Ok((Program { statements: merged }, warnings))
+}
+
+/// Warn when a module function's bare name is also used by the main file or another module.
+/// Bare calls then use one version silently, so the user should know.
+fn name_clash_warnings(merged: &[Stmt], entry_fns: &HashSet<String>, entry_file: &str) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let mut by_bare: Vec<(String, Vec<String>)> = Vec::new();
+    for s in merged {
+        if let Stmt::FnDecl { name, owner_struct: None, .. } = s {
+            if let Some((ns, bare)) = name.split_once("__") {
+                if entry_fns.contains(bare) {
+                    warnings.push(format!(
+                        "warning: '{bare}' is defined in {entry_file} and in module '{ns}'. Bare calls to {bare}() use {entry_file}'s version. Use {ns}.{bare}() for the module's version."
+                    ));
+                }
+                match by_bare.iter_mut().find(|(b, _)| b == bare) {
+                    Some((_, nss)) => nss.push(ns.to_string()),
+                    None => by_bare.push((bare.to_string(), vec![ns.to_string()])),
+                }
+            }
+        }
+    }
+    for (bare, nss) in by_bare {
+        if nss.len() > 1 {
+            warnings.push(format!(
+                "warning: '{bare}' is defined in modules {}. Bare calls to {bare}() are ambiguous. Use {}.{bare}() or similar.",
+                nss.join(", "),
+                nss[0]
+            ));
+        }
+    }
+    warnings
+}
+
+fn display_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.display().to_string())
 }
 
 fn collect_statements(
     stmts: Vec<Stmt>,
     base_dir: &Path,
     visited: &mut HashSet<PathBuf>,
+    stack: &mut Vec<PathBuf>,
     out: &mut Vec<Stmt>,
     module_ns: Option<&str>,
     user_mods: &mut HashSet<String>,
+    warnings: &mut Vec<String>,
 ) -> Result<(), QwError> {
     for stmt in stmts {
         match stmt {
@@ -38,7 +101,7 @@ fn collect_statements(
                         let tokens = Lexer::new(src, &file).tokenize()?;
                         let mod_prog = Parser::new(tokens, &file).parse()?;
                         let mod_name = module.rsplit('.').next().unwrap_or(module).to_string();
-                        collect_statements(mod_prog.statements, base_dir, visited, out, Some(&mod_name), user_mods)?;
+                        collect_statements(mod_prog.statements, base_dir, visited, stack, out, Some(&mod_name), user_mods, warnings)?;
                     }
                     continue;
                 }
@@ -71,7 +134,24 @@ fn collect_statements(
                 user_mods.insert(mod_name.clone());
 
                 let canon = fs::canonicalize(&mod_path).unwrap_or_else(|_| mod_path.clone());
-                if visited.insert(canon) {
+                if let Some(pos) = stack.iter().position(|p| *p == canon) {
+                    let mut chain: Vec<String> = stack[pos..].iter().map(|p| display_name(p)).collect();
+                    chain.push(display_name(&canon));
+                    if pos == 0 {
+                        return Err(QwError::new(
+                            ErrorCategory::Io,
+                            format!("Import cycle reaches the main file: {}. A module cannot import the file that imports it.", chain.join(" -> ")),
+                            stack.last().map(|p| p.display().to_string()).unwrap_or_default(),
+                            span.line,
+                            span.column,
+                        ));
+                    }
+                    warnings.push(format!(
+                        "warning: import cycle: {}. It works, but cycles are easy to break by accident.",
+                        chain.join(" -> ")
+                    ));
+                } else if visited.insert(canon.clone()) {
+                    stack.push(canon.clone());
                     let mod_src = fs::read_to_string(&mod_path).map_err(|e| {
                         QwError::new(
                             ErrorCategory::Io,
@@ -93,10 +173,13 @@ fn collect_statements(
                         mod_prog.statements,
                         mod_dir,
                         visited,
+                        stack,
                         out,
                         Some(&mod_name),
                         user_mods,
+                        warnings,
                     )?;
+                    stack.pop();
                 }
             }
             Stmt::StructDecl { name, fields, span } => {

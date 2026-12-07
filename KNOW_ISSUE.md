@@ -56,9 +56,6 @@ where one exists, and where the fix would go.
 - Every top-level function in an imported file is public. There is no `private` keyword or `_` convention yet.
 - Imported functions are also callable without the module prefix (`double(4)` as well as `mathx.double(4)`).
 
-### 20. No warnings for name clashes or import cycles (open)
-- If an imported `greet` and a local `greet` share a name, the local one silently wins.
-- Circular imports load each file once and produce no warning. They work, but are not reported.
 
 ## OS / freestanding mode (`--os`)
 
