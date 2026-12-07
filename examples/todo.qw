@@ -1,0 +1,77 @@
+# A tiny to-do list. Tasks are saved to todo.txt in the folder you run it from.
+
+fn load_tasks() -> list[str]
+    var result: list[str] = []
+    if not file_exists("todo.txt")
+        return result
+    end
+    for line in split(read_file("todo.txt"), "\n")
+        if trim(line) != ""
+            push(result, line)
+        end
+    end
+    return result
+end
+
+fn save_tasks(tasks: list[str])
+    var text = ""
+    for t in tasks
+        text = text + t + "\n"
+    end
+    write_file("todo.txt", text)
+end
+
+fn show(tasks: list[str])
+    if len(tasks) == 0
+        say "No tasks yet."
+    else
+        var i = 0
+        for t in tasks
+            say "{i + 1}. {t}"
+            i = i + 1
+        end
+    end
+end
+
+fn remove_nth(tasks: list[str], index: int) -> list[str]
+    var kept: list[str] = []
+    var i = 0
+    for t in tasks
+        if i != index
+            push(kept, t)
+        end
+        i = i + 1
+    end
+    return kept
+end
+
+say "=== QW To-Do ==="
+say "Commands: add <text> | done <number> | list | quit"
+
+var tasks: list[str] = load_tasks()
+var running = true
+while running
+    var cmd = trim(input("> "))
+    if cmd == "quit"
+        running = false
+    else if cmd == "list"
+        show(tasks)
+    else if starts_with(cmd, "add ")
+        var item = trim(substr(cmd, 4, len(cmd) - 4))
+        push(tasks, item)
+        save_tasks(tasks)
+        say "Added."
+    else if starts_with(cmd, "done ")
+        var n = int(trim(substr(cmd, 5, len(cmd) - 5)))
+        if n >= 1 and n <= len(tasks)
+            tasks = remove_nth(tasks, n - 1)
+            save_tasks(tasks)
+            say "Removed task {n}."
+        else
+            say "No task with that number."
+        end
+    else
+        say "Unknown command: {cmd}"
+    end
+end
+say "Bye!"
