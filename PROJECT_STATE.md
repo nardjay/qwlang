@@ -4,7 +4,7 @@ Snapshot of where QW stands. Update it when a milestone changes.
 
 ## Version
 
-- Compiler: **4.0.0** (`Cargo.toml`)
+- Compiler: **4.1.0** (`Cargo.toml`)
 - VS Code extension: **1.1.0** (`editors/vscode/`, packaged as `editors/qw-language-1.1.0.vsix`)
 - Unreleased changes are listed in `CHANGELOG.md` under `## Unreleased`.
 
@@ -56,6 +56,6 @@ Last test run: this session, against the current `src/`.
 ## Environment notes (this machine)
 
 - Rust toolchain: `stable-x86_64-pc-windows-gnu`. Also has `x86_64-unknown-none`.
-- Binary: `%USERPROFILE%\.cargo\bin\qw.exe` (4.0.0). An older, unrelated `qw` 0.8.5 is still on disk.
+- Binary: `%USERPROFILE%\.cargo\bin\qw.exe` (4.1.0). An older, unrelated `qw` 0.8.5 is still on disk.
 - Pagefile: `C:\pagefile.sys` 4096 / 12288 MB. Needed for VS Code on 7 GB RAM.
 - JAY language removed. Its uninstall steps were followed.

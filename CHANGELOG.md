@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v4.1.0
 
 ### Added
 - **`private fn`** in a module: `util.helper()` from another file and bare `helper()` both fail with a clear error; the module can still call its own private functions. Regression test `test_private_module_fn_is_hidden_from_importers`.
