@@ -15,6 +15,8 @@
 
 ### Fixed
 - **`qw new` overwrote projects**: refuses to write into a folder that already has `main.qw` or `qw.toml`, and rejects names that are not one plain folder name (`../x`, `x"y`). Name rules are in `validate_project_name` (`src/cargo_bridge.rs`).
+- **LSP UTF-16 columns**: positions from the editor are converted from UTF-16 code units, and diagnostics are reported in UTF-16, so emoji and other non-BMP characters no longer shift hover, completion, or error ranges (`src/lsp.rs`).
+- **LSP string request ids**: an `id` such as `"a,b"` is read up to its closing quote instead of being cut at the comma (`src/lsp.rs`).
 - **Imported structs and enums**: `shapes.Pt` works as a type, in struct literals (`shapes.Pt { x: 1 }`), and in `shapes.Color.Red` / `case` patterns. Module types are namespaced internally (`shapes__Pt`) (`src/parser.rs`, `src/modules.rs`).
 - **Float math on literals**: `floor(2.7)`, `ceil`, `abs`, `sqrt`, `sin`, `cos` now build (`src/codegen.rs`).
 - **Untyped `list` parameters**: `fn f(xs: list)` now builds; typed list arguments are converted at the call site (`src/codegen.rs`, `src/semantic.rs`).

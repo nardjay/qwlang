@@ -797,3 +797,17 @@ fn test_uri_percent_decoding() {
     assert_eq!(percent_decode("caf%C3%A9.qw"), "café.qw");
     assert_eq!(percent_decode("bad%ZZ%2"), "bad%ZZ%2");
 }
+
+#[test]
+fn test_lsp_utf16_columns_and_string_request_ids() {
+    use qw::lsp::{char_to_utf16, request_id, utf16_to_char_index};
+    // "😀" is 2 UTF-16 units but 1 char: 'b' is at UTF-16 column 3, char index 2.
+    assert_eq!(utf16_to_char_index("a😀b", 3), 2);
+    assert_eq!(char_to_utf16("a😀b", 2), 3);
+    assert_eq!(utf16_to_char_index("abc", 99), 3);
+    // String ids may contain commas and escaped quotes.
+    assert_eq!(request_id(r#"{"jsonrpc":"2.0","id":"a,b","method":"x"}"#), r#""a,b""#);
+    assert_eq!(request_id(r#"{"id":"q\"1,","method":"x"}"#), r#""q\"1,""#);
+    assert_eq!(request_id(r#"{"id":42,"method":"x"}"#), "42");
+    assert_eq!(request_id(r#"{"id":null}"#), "null");
+}

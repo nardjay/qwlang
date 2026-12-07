@@ -20,11 +20,11 @@ Every fixed bug gets a regression test in `tests/compiler_tests.rs` before it is
 | M4 | Major | HTTP server handler receives only method and path, not the request body | Open (needs design sign-off) |
 | D1 | Moderate | Signature help counts commas inside nested calls | Fixed |
 | D2 | Moderate | URI decoding handles only `%20` | Fixed |
-| D3 | Moderate | LSP columns count characters, not UTF-16 code units | Open |
+| D3 | Moderate | LSP columns count characters, not UTF-16 code units | Fixed |
 | D4 | Moderate | LSP keeps stale symbols after a document becomes valid and empty | Open |
 | D5 | Moderate | `qw new` accepts paths outside the current folder and names that break the generated TOML | Open |
 | D6 | Moderate | Dict type annotation (`dict[str, int]`) parses but values are not checked (item 2) | Open |
-| D7 | Moderate | JSON-RPC fields are read by substring search; string ids containing commas break | Open |
+| D7 | Moderate | JSON-RPC fields are read by substring search; string ids containing commas break | Fixed |
 | N1 | Minor | `"{"q"}"`: a quote right after `{` ends the string (item 7) | Documented |
 | N2 | Minor | Closures need explicit `-> fn(T) -> R` types (item 6) | Documented |
 | N3 | Minor | No export control; module functions are public (item 19) | Open (syntax decision) |

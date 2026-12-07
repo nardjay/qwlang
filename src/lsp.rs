@@ -82,7 +82,7 @@ pub fn run_lsp() {
                 let uri = extract_json_str(&msg, r#""uri":""#).unwrap_or_default();
                 let info = match (docs.get(&uri), symbols.get(&uri)) {
                     (Some(text), Some(table)) => {
-                        let (line, col) = extract_position(&msg);
+                        let (line, col) = extract_position(&msg, text);
                         word_at(text, line, col).and_then(|w| {
                             // Prefer the catalogue entry for builtins: it documents
                             // the runtime behaviour, not just the shape.
@@ -112,7 +112,7 @@ pub fn run_lsp() {
                 let uri = extract_json_str(&msg, r#""uri":""#).unwrap_or_default();
                 let result = match (docs.get(&uri), symbols.get(&uri)) {
                     (Some(text), Some(table)) => {
-                        let (line, col) = extract_position(&msg);
+                        let (line, col) = extract_position(&msg, text);
                         signature_help(text, line, col, table)
                             .unwrap_or_else(|| "null".to_string())
                     }
@@ -126,7 +126,7 @@ pub fn run_lsp() {
                 let uri = extract_json_str(&msg, r#""uri":""#).unwrap_or_default();
                 let items = match (docs.get(&uri), symbols.get(&uri)) {
                     (Some(text), Some(table)) => {
-                        let (line, col) = extract_position(&msg);
+                        let (line, col) = extract_position(&msg, text);
                         completions(text, line, col, table)
                     }
                     _ => r#"[]"#.to_string(),
@@ -220,7 +220,10 @@ fn refresh<W: Write>(
         Ok(()) => r#"[]"#.to_string(),
         Err(err) => {
             let line = err.line.saturating_sub(1);
-            let col = err.column.saturating_sub(1);
+            let col_char = err.column.saturating_sub(1);
+            let src_line = docs.get(uri).and_then(|t| t.lines().nth(line)).unwrap_or("");
+            let col = char_to_utf16(src_line, col_char);
+            let col_end = char_to_utf16(src_line, col_char + 1);
             let severity = match err.category {
                 crate::error::ErrorCategory::Io => 4,
                 _ => 1,
@@ -231,7 +234,7 @@ fn refresh<W: Write>(
                 line,
                 col,
                 line,
-                col + 1,
+                col_end,
                 severity,
                 escape_json_str(&message)
             )
@@ -599,19 +602,59 @@ fn word_at(text: &str, line: usize, col: usize) -> Option<String> {
     Some(word)
 }
 
-fn request_id(msg: &str) -> String {
-    extract_json_field(msg, r#""id":"#).unwrap_or_else(|| "1".to_string())
+/// Returns the request id as raw JSON: a number, `null`, or a quoted string
+/// (string ids may contain commas, so they are read up to the closing quote).
+pub fn request_id(msg: &str) -> String {
+    let key = r#""id":"#;
+    let Some(idx) = msg.find(key) else {
+        return "1".to_string();
+    };
+    let rest = msg[idx + key.len()..].trim_start();
+    if let Some(body) = rest.strip_prefix('"') {
+        let mut escaped = false;
+        for (i, c) in body.char_indices() {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                return rest[..i + 2].to_string();
+            }
+        }
+        return "1".to_string();
+    }
+    let end = rest.find([',', '}', ']']).unwrap_or(rest.len());
+    rest[..end].trim().to_string()
 }
 
-/// Reads `"position":{"line":L,"character":C}` in either key order.
-fn extract_position(msg: &str) -> (usize, usize) {
+/// Converts a UTF-16 code-unit column (LSP) into a char index for `line`.
+pub fn utf16_to_char_index(line: &str, utf16_col: usize) -> usize {
+    let mut units = 0;
+    for (count, c) in line.chars().enumerate() {
+        if units >= utf16_col {
+            return count;
+        }
+        units += c.len_utf16();
+    }
+    line.chars().count()
+}
+
+/// Converts a char index into a UTF-16 code-unit column (LSP) for `line`.
+pub fn char_to_utf16(line: &str, char_col: usize) -> usize {
+    line.chars().take(char_col).map(|c| c.len_utf16()).sum()
+}
+
+/// Reads `"position":{"line":L,"character":C}` in either key order and
+/// returns the line and a char index into `text`.
+fn extract_position(msg: &str, text: &str) -> (usize, usize) {
     let Some(idx) = msg.find(r#""position""#) else {
         return (0, 0);
     };
     let rest = &msg[idx..];
-    let line = extract_json_field(rest, r#""line":"#).and_then(|v| v.parse().ok());
-    let character = extract_json_field(rest, r#""character":"#).and_then(|v| v.parse().ok());
-    (line.unwrap_or(0), character.unwrap_or(0))
+    let line: usize = extract_json_field(rest, r#""line":"#).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let character: usize = extract_json_field(rest, r#""character":"#).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let src_line = text.lines().nth(line).unwrap_or("");
+    (line, utf16_to_char_index(src_line, character))
 }
 
 fn send<W: Write>(w: &mut W, body: &str) {
