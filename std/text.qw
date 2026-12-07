@@ -42,3 +42,48 @@ fn count_char(s: str, ch: str) -> int
     end
     return n
 end
+
+fn pad_right(s: str, width: int, ch: str) -> str
+    var out = s
+    while len(out) < width
+        out = out + ch
+    end
+    return out
+end
+
+# Position of the first match, or -1
+fn index_of(s: str, part: str) -> int
+    var n = len(s)
+    var m = len(part)
+    var i = 0
+    while i + m <= n
+        if substr(s, i, m) == part
+            return i
+        end
+        i = i + 1
+    end
+    return -1
+end
+
+fn is_palindrome(s: str) -> bool
+    var n = len(s)
+    var i = 0
+    while i < n / 2
+        if substr(s, i, 1) != substr(s, n - 1 - i, 1)
+            return false
+        end
+        i = i + 1
+    end
+    return true
+end
+
+# Number of words separated by spaces
+fn count_words(s: str) -> int
+    var count = 0
+    for w in split(trim(s), " ")
+        if len(w) > 0
+            count = count + 1
+        end
+    end
+    return count
+end

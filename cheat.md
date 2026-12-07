@@ -205,7 +205,7 @@ var xs: list[int] = [4, 9, 2]
 say list.sum_of(xs)             # 15
 ```
 
-- `std.num`: is_even, is_odd, abs_int, max2, min2, clamp, gcd, is_prime
-- `std.text`: repeat_str, is_blank, pad_left, reverse, count_char
-- `std.time`: UTC only. format(ts, pattern) with YYYY MM DD HH mm ss dddd; year, month, day, hour, minute, second, weekday (0=Sunday), weekday_name, is_leap, human_duration. Example: `time.format(time_now_sec(), "YYYY-MM-DD")`
-- `std.list`: sum_of, max_of, min_of (list of int; use `list[int]`)
+- `std.num`: is_even, is_odd, abs_int, max2, min2, clamp, gcd, is_prime, factorial, fib, sign, lcm
+- `std.text`: repeat_str, is_blank, pad_left, pad_right, reverse, count_char, index_of, is_palindrome, count_words
+- `std.time`: UTC only. parse("YYYY-MM-DD HH:mm:ss") -> timestamp, add_days, days_between; format(ts, pattern) with YYYY MM DD HH mm ss dddd; year, month, day, hour, minute, second, weekday (0=Sunday), weekday_name, is_leap, human_duration. Example: `time.format(time_now_sec(), "YYYY-MM-DD")`
+- `std.list`: sum_of, max_of, min_of, reverse, has, index_of, take, drop, sort (lists of int; use `list[int]`)

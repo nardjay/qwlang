@@ -110,3 +110,45 @@ fn human_duration(secs: int) -> str
     end
     return str(s) + "s"
 end
+
+# Days since 1970-01-01 for a civil date (inverse of days_to_civil)
+fn civil_to_days(y0: int, m: int, d: int) -> int
+    var y = y0
+    if m <= 2
+        y = y - 1
+    end
+    var era = y // 400
+    var yoe = y - era * 400
+    var mp = m + 9
+    if m > 2
+        mp = m - 3
+    end
+    var doy = (153 * mp + 2) // 5 + d - 1
+    var doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+end
+
+# Parses "YYYY-MM-DD" or "YYYY-MM-DD HH:mm:ss" (UTC) into a timestamp
+fn parse(text: str) -> int
+    var halves = split(trim(text), " ")
+    var date = split(halves[0], "-")
+    var days = civil_to_days(int(num(date[0])), int(num(date[1])), int(num(date[2])))
+    var secs = 0
+    if len(halves) > 1
+        var clock = split(halves[1], ":")
+        secs = int(num(clock[0])) * 3600 + int(num(clock[1])) * 60
+        if len(clock) > 2
+            secs = secs + int(num(clock[2]))
+        end
+    end
+    return days * 86400 + secs
+end
+
+fn add_days(ts: int, n: int) -> int
+    return ts + n * 86400
+end
+
+# Whole days from a to b (negative if b is earlier)
+fn days_between(a: int, b: int) -> int
+    return (b - a) // 86400
+end

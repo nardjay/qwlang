@@ -27,3 +27,87 @@ fn min_of(xs: list[int]) -> int
     end
     return best
 end
+
+fn reverse(xs: list[int]) -> list[int]
+    var out: list[int] = []
+    var i = len(xs) - 1
+    while i >= 0
+        push(out, xs[i])
+        i = i - 1
+    end
+    return out
+end
+
+fn has(xs: list[int], v: int) -> bool
+    for x in xs
+        if x == v
+            return true
+        end
+    end
+    return false
+end
+
+# Position of v, or -1 if not found
+fn index_of(xs: list[int], v: int) -> int
+    var i = 0
+    for x in xs
+        if x == v
+            return i
+        end
+        i = i + 1
+    end
+    return -1
+end
+
+fn take(xs: list[int], n: int) -> list[int]
+    var out: list[int] = []
+    var i = 0
+    while i < n and i < len(xs)
+        push(out, xs[i])
+        i = i + 1
+    end
+    return out
+end
+
+fn drop(xs: list[int], n: int) -> list[int]
+    var out: list[int] = []
+    var i = 0
+    for x in xs
+        if i >= n
+            push(out, x)
+        end
+        i = i + 1
+    end
+    return out
+end
+
+# Returns a new sorted list (insertion sort, fine for small lists)
+fn sort(xs: list[int]) -> list[int]
+    var out: list[int] = []
+    for x in xs
+        var pos = len(out)
+        var j = 0
+        for y in out
+            if x < y and pos == len(out)
+                pos = j
+            end
+            j = j + 1
+        end
+        var result: list[int] = []
+        var k = 0
+        while k < len(out) + 1
+            if k == pos
+                push(result, x)
+            else
+                if k < pos
+                    push(result, out[k])
+                else
+                    push(result, out[k - 1])
+                end
+            end
+            k = k + 1
+        end
+        out = result
+    end
+    return out
+end

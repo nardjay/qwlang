@@ -63,3 +63,44 @@ fn is_prime(n: int) -> bool
     end
     return true
 end
+
+fn factorial(n: int) -> int
+    var result = 1
+    var i = 2
+    while i <= n
+        result = result * i
+        i = i + 1
+    end
+    return result
+end
+
+# fib(0)=0, fib(1)=1, fib(10)=55
+fn fib(n: int) -> int
+    var a = 0
+    var b = 1
+    var i = 0
+    while i < n
+        var t = a + b
+        a = b
+        b = t
+        i = i + 1
+    end
+    return a
+end
+
+fn sign(n: int) -> int
+    if n > 0
+        return 1
+    end
+    if n < 0
+        return -1
+    end
+    return 0
+end
+
+fn lcm(a: int, b: int) -> int
+    if a == 0 or b == 0
+        return 0
+    end
+    return abs_int(a * b) // gcd(a, b)
+end
