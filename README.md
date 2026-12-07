@@ -46,20 +46,35 @@ Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## Install
 
-```sh
-git clone <this-repo-url> QWLANG
-cd QWLANG
-cargo build --release
+**Windows** (from the repo root):
+
+```bat
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-Then put `target/release/qw` (or `qw.exe` on Windows) on your PATH. On Windows,
-`cargo install --path .` puts it in `%USERPROFILE%\.cargo\bin`, which rustup already adds to PATH.
-
-Check it works:
+**Any OS** (Rust required):
 
 ```sh
-qw version
+cargo install --path .
 ```
+
+Both put `qw` in `~/.cargo/bin`, which rustup already adds to PATH. Check it works with `qw version`.
+
+### Update
+
+```sh
+qw update
+```
+
+This runs `git pull --ff-only` in the source repo and rebuilds `qw`. It works only for a source install, and it needs the repo folder to still exist where it was built.
+
+### Uninstall
+
+```bat
+powershell -ExecutionPolicy Bypass -File scripts\uninstall.ps1
+```
+
+This removes `qw.exe` and the VS Code extension. Add `-KeepExtension` to keep the extension. It does not touch your `.qw` files or the source repo.
 
 ## Quick start
 
@@ -104,6 +119,7 @@ Integer division truncates: `7 / 2` is `3`. Use `7.0 / 2.0` for `3.5`.
 | `qw fmt <file.qw>` | Format a file in place |
 | `qw new <name>` | Scaffold a project with `qw.toml` |
 | `qw install <git_url>` | Install a module repository |
+| `qw update` | Pull the source repo and reinstall `qw` |
 | `qw lsp` | Start the language server (stdio) |
 | `qw emit --os` / `qw build --os` | Freestanding `no_std` output (experimental, see below) |
 

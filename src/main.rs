@@ -94,6 +94,7 @@ fn main() {
             }
             install_package(positional[1])
         }
+        "update" => cmd_update(),
         "version" | "--version" | "-v" => {
             println!("QW Programming Language v{}", VERSION);
             Ok(())
@@ -115,6 +116,41 @@ fn main() {
     }
 }
 
+/// Pulls the compiler's source repo (recorded at build time) and reinstalls `qw`.
+fn cmd_update() -> Result<(), QwError> {
+    let src = env!("CARGO_MANIFEST_DIR");
+    let fail = |msg: String| QwError::new(ErrorCategory::Io, msg, "update", 0, 0);
+    if !Path::new(src).join("Cargo.toml").exists() {
+        return Err(fail(format!("Source repo not found at {}. Re-run scripts/install.ps1.", src)));
+    }
+    println!("Pulling latest source in {}", src);
+    let pulled = Command::new("git").args(["-C", src, "pull", "--ff-only"]).status();
+    if !matches!(pulled, Ok(s) if s.success()) {
+        return Err(fail("git pull failed (local changes or no network?)".into()));
+    }
+    println!("Building qw");
+    let built = Command::new("cargo").args(["build", "--release", "--manifest-path"]).arg(Path::new(src).join("Cargo.toml")).status();
+    if !matches!(built, Ok(s) if s.success()) {
+        return Err(fail("cargo build failed".into()));
+    }
+    // Windows locks a running .exe but allows renaming it, so move the old copy aside and drop the new one in place.
+    let new_bin = Path::new(src).join("target").join("release").join("qw.exe");
+    let current = env::current_exe().map_err(|e| fail(format!("cannot locate qw.exe: {}", e)))?;
+    if fs::canonicalize(&current).ok() == fs::canonicalize(&new_bin).ok() {
+        println!("Already running the freshly built qw; copy it to your PATH location to update that one.");
+        return Ok(());
+    }
+    let old = current.with_extension("old");
+    let _ = fs::remove_file(&old);
+    fs::rename(&current, &old).map_err(|e| fail(format!("cannot move old qw.exe aside: {}", e)))?;
+    if let Err(e) = fs::copy(&new_bin, &current) {
+        let _ = fs::rename(&old, &current);
+        return Err(fail(format!("copy failed, old version restored: {}", e)));
+    }
+    println!("Updated {}. Run `qw version` to confirm.", current.display());
+    Ok(())
+}
+
 fn print_help() {
     println!(
         "QW Programming Language v{}
@@ -131,6 +167,7 @@ COMMANDS:
     fmt <file.qw>          Format a QW source file in place
     new <name>             Create a new QW project with qw.toml
     install <git_url>      Install a QW module repository into modules/
+    update                 Pull the QW source repo and reinstall the compiler
     lsp                    Start stdio Language Server Protocol (LSP)
     version                Display compiler version
     help                   Display this help message
