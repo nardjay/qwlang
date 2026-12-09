@@ -9,11 +9,9 @@ use qw::error::{ErrorCategory, QwError};
 use qw::fmt::format_qw;
 use qw::lsp::run_lsp;
 use qw::repl::run_repl;
-use qw::{check_source, compile_to_rust, compile_to_rust_os};
+use qw::{check_source, compile_to_rust};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const OS_TARGET: &str = "x86_64-unknown-none";
-const OS_LINKER_SCRIPT: &str = include_str!("../templates/kernel/linker.ld");
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -24,13 +22,26 @@ fn main() {
     }
 
     let strict = args.iter().any(|a| a == "--strict");
-    let os = args.iter().any(|a| a == "--os");
     let positional: Vec<&str> = args
         .iter()
         .skip(1)
-        .filter(|a| *a != "--strict" && *a != "--os")
+        .filter(|a| *a != "--strict")
         .map(|s| s.as_str())
         .collect();
+
+    // Name removed flags explicitly: `--os` used to build a bare-metal kernel, and a
+    // "file not found" for an argument that looks like a switch is a waste of a trip here.
+    if let Some(flag) = positional.iter().find(|a| a.starts_with("--")) {
+        match *flag {
+            "--os" => eprintln!(
+                "Unknown option: --os
+Bare-metal (no_std) kernel mode was removed in QW 4.5.0.
+The last release that had it is tagged v4.4.0."
+            ),
+            other => eprintln!("Unknown option: {}", other),
+        }
+        process::exit(2);
+    }
 
     if positional.is_empty() {
         run_repl();
@@ -55,10 +66,10 @@ fn main() {
         }
         "build" => {
             if positional.len() < 2 {
-                eprintln!("Usage: qw build <file.qw> [--strict] [--os]");
+                eprintln!("Usage: qw build <file.qw> [--strict]");
                 process::exit(1);
             }
-            cmd_build(positional[1], strict, os)
+            cmd_build(positional[1], strict)
         }
         "check" => {
             if positional.len() < 2 {
@@ -69,10 +80,10 @@ fn main() {
         }
         "emit" => {
             if positional.len() < 2 {
-                eprintln!("Usage: qw emit <file.qw> [--strict] [--os]");
+                eprintln!("Usage: qw emit <file.qw> [--strict]");
                 process::exit(1);
             }
-            cmd_emit(positional[1], strict, os)
+            cmd_emit(positional[1], strict)
         }
         "fmt" => {
             if positional.len() < 2 {
@@ -177,7 +188,6 @@ COMMANDS:
 
 FLAGS:
     --strict               Enforce 100% static typing (disallow dynamic QwValue fallback)
-    --os                   Generate freestanding (no_std) kernel code for build/emit
 ",
         VERSION
     );
@@ -202,13 +212,9 @@ fn cmd_check(path: &str, strict: bool) -> Result<(), QwError> {
     Ok(())
 }
 
-fn cmd_emit(path: &str, strict: bool, os: bool) -> Result<(), QwError> {
+fn cmd_emit(path: &str, strict: bool) -> Result<(), QwError> {
     let source = read_qw_file(path)?;
-    let rust_code = if os {
-        compile_to_rust_os(&source, path, strict)?
-    } else {
-        compile_to_rust(&source, path, strict)?
-    };
+    let rust_code = compile_to_rust(&source, path, strict)?;
     println!("{}", rust_code);
     Ok(())
 }
@@ -229,18 +235,14 @@ fn cmd_fmt(path: &str) -> Result<(), QwError> {
     Ok(())
 }
 
-fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Result<PathBuf, QwError> {
+fn build_artifacts(path: &str, opt_level: &str, strict: bool) -> Result<PathBuf, QwError> {
     let source = read_qw_file(path)?;
-    let rust_code = if os {
-        compile_to_rust_os(&source, path, strict)?
-    } else {
-        compile_to_rust(&source, path, strict)?
-    };
+    let rust_code = compile_to_rust(&source, path, strict)?;
 
     let input_path = Path::new(path);
     let parent = input_path.parent().unwrap_or_else(|| Path::new("."));
 
-    if !os && parent.join("qw.toml").exists() {
+    if parent.join("qw.toml").exists() {
         let release = opt_level == "3";
         return build_with_cargo(parent, &rust_code, release);
     }
@@ -262,9 +264,7 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
     })?;
 
     let rs_path = build_dir.join(format!("{}.rs", stem));
-    let bin_name = if os {
-        format!("{}.elf", stem)
-    } else if cfg!(windows) {
+    let bin_name = if cfg!(windows) {
         format!("{}.exe", stem)
     } else {
         stem.to_string()
@@ -273,7 +273,7 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
 
     // Skip rustc when the generated code and settings are unchanged since the last build.
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (rust_code.as_str(), opt_level, os, OS_LINKER_SCRIPT).hash(&mut hasher);
+    (rust_code.as_str(), opt_level).hash(&mut hasher);
     let stamp = format!("{:016x}", hasher.finish());
     let stamp_path = build_dir.join(format!("{}.stamp", stem));
     if bin_path.exists() && fs::read_to_string(&stamp_path).ok().as_deref() == Some(stamp.as_str()) {
@@ -290,34 +290,8 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
         )
     })?;
 
-    let linker_path = build_dir.join("kernel.ld");
-    if os {
-        fs::write(&linker_path, OS_LINKER_SCRIPT).map_err(|e| {
-            QwError::new(
-                ErrorCategory::Io,
-                format!("Failed to write kernel linker script: {}", e),
-                path,
-                0,
-                0,
-            )
-        })?;
-    }
-
     let mut cmd = Command::new("rustc");
     cmd.arg(&rs_path).arg("--edition").arg("2021");
-    if os {
-        // Link a bootloader-loadable ELF kernel instead of an archive.
-        cmd.arg("--crate-type")
-            .arg("bin")
-            .arg("--target")
-            .arg(OS_TARGET)
-            .arg("-C")
-            .arg("panic=abort")
-            .arg("-C")
-            .arg("relocation-model=static")
-            .arg("-C")
-            .arg(format!("link-arg=-T{}", linker_path.display()));
-    }
     let status = cmd
         .arg("-C")
         .arg(format!("opt-level={}", opt_level))
@@ -348,13 +322,9 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
     Ok(bin_path)
 }
 
-fn cmd_build(path: &str, strict: bool, os: bool) -> Result<(), QwError> {
-    let bin_path = build_artifacts(path, "3", strict, os)?;
-    if os {
-        println!("Built freestanding kernel ELF: {}", bin_path.display());
-    } else {
-        println!("Built optimized executable: {}", bin_path.display());
-    }
+fn cmd_build(path: &str, strict: bool) -> Result<(), QwError> {
+    let bin_path = build_artifacts(path, "3", strict)?;
+    println!("Built optimized executable: {}", bin_path.display());
     Ok(())
 }
 
@@ -368,7 +338,7 @@ fn cmd_run(path: &str, strict: bool) -> Result<(), QwError> {
         return Ok(());
     }
 
-    let bin_path = build_artifacts(path, "2", strict, false)?;
+    let bin_path = build_artifacts(path, "2", strict)?;
     let status = Command::new(&bin_path).status().map_err(|e| {
         QwError::new(
             ErrorCategory::Io,

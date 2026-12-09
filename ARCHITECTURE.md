@@ -21,7 +21,6 @@ Entry points in `src/lib.rs`:
 | Function | Used by |
 | --- | --- |
 | `compile_to_rust(src, file, strict)` | `run`, `build`, `emit`, `repl` |
-| `compile_to_rust_os(src, file, strict)` | `build --os`, `emit --os` |
 | `check_source(src, file, strict)` | `check`, LSP diagnostics |
 | `check_with_symbols(...)` | LSP (diagnostics plus `SymbolTable` for hover/completion) |
 
@@ -32,7 +31,7 @@ and column. The CLI prints them as `QW Error [Category]`. The LSP maps them to d
 
 | File | Lines | Role |
 | --- | --- | --- |
-| `src/main.rs` | ~316 | CLI dispatch, `.qw_build/` output, rustc/cargo invocation, `--os` build |
+| `src/main.rs` | ~342 | CLI dispatch, `.qw_build/` output, rustc/cargo invocation |
 | `src/lib.rs` | ~96 | Public compile/check entry points |
 | `src/lexer.rs` | ~427 | Tokenizer. Strings keep `{…}` interpolation spans intact |
 | `src/token.rs` | ~103 | `TokenKind`, `Span` |
@@ -41,13 +40,13 @@ and column. The CLI prints them as `QW Error [Category]`. The LSP maps them to d
 | `src/types.rs` | ~82 | `QwType` |
 | `src/semantic.rs` | ~1422 | Type inference, strict mode, unused-variable checks, `SymbolTable` |
 | `src/modules.rs` | ~450 | Module loading, namespacing, module variable rewrite (`mod.var` → `mod__var`) |
-| `src/codegen.rs` | ~1133 | Rust emission (hosted and `--os` modes) |
-| `src/runtime.rs` | ~915 | Rust helper code embedded in generated programs (`say` formatting, `input`, `http_get`, `http_post`, …). `QW_KERNEL_HELPERS_RS` is the `no_std` set |
+| `src/codegen.rs` | ~1198 | Rust emission |
+| `src/runtime.rs` | ~915 | Rust helper code embedded in generated programs (`say` formatting, `input`, `http_get`, `http_post`, …). `QW_DYN_RUNTIME_RS` is the dynamic `QwValue` fallback used when a program is not fully static |
 | `src/fmt.rs` | ~81 | Line-based formatter with a block stack (`qw fmt`) |
 | `src/repl.rs` | ~89 | `qw repl` |
 | `src/cargo_bridge.rs` | ~132 | `qw new` scaffolding and `qw.toml` → `Cargo.toml` |
 | `src/lsp.rs` | ~699 | JSON-RPC language server over stdio |
-| `tests/compiler_tests.rs` | — | 18 integration tests (compile, run, LSP, `--os` staticlib) |
+| `tests/compiler_tests.rs` | — | 36 integration tests (compile, run, LSP, modules) |
 
 ## Code generation conventions
 
@@ -75,22 +74,6 @@ Function types are written `fn(T1, T2) -> R`. The `fn` keyword arrives as `Token
 `--strict` turns some relaxed checks into errors. Any dynamic fallback is rejected,
 and so is any dict, because dict types trigger the dynamic fallback (see `KNOW_ISSUE.md`).
 `SemanticAnalyzer::literal_fits_annotation` lets `[]` and `{}` literals match a declared container type.
-
-## `--os` freestanding mode
-
-`CodeGenerator` has an `os: bool` field. When it's set, the output:
-
-- starts with `#![no_std]` and `#![no_main]`
-- includes a `#[panic_handler]`
-- includes a COM1 (`0x3F8`) `Uart` driver
-- defines `#[no_mangle] pub extern "C" fn _start() -> !`
-- routes `say` to `qw_kernel_print` / `qw_kernel_fmt(format_args!(…))`
-
-The helpers avoid `alloc`. Formatting writes into a stack buffer (`StackBuf`). Don't add
-`alloc::format!` without also adding a `#[global_allocator]`.
-
-`build --os` compiles with `rustc --crate-type staticlib --target x86_64-unknown-none -C panic=abort`.
-The kernel template and linker script are in `templates/kernel/`. Roadmap stages are in `OS_ROADMAP.md`.
 
 ## Language server (`qw lsp`)
 
@@ -124,8 +107,9 @@ If an edit doesn't parse, the server keeps the last good symbol table so complet
 
 ## Tests
 
-- `cargo test --test compiler_tests`: 18 tests. Includes compile-and-run, strict-mode checks,
-  `--os` codegen (checked and compiled as a staticlib), and LSP messages (diagnostics, hover, signature help).
+- `cargo test --test compiler_tests`: 36 tests. Includes compile-and-run, strict-mode checks
+  (types, containers, call arguments), modules and imports, formatting, and LSP messages
+  (diagnostics, hover, signature help).
 - `node scripts/test-lsp-client.js` with `QW_EXE` set: 9 end-to-end checks against the release binary.
 
 Note: generated programs are compiled with `rustc`, so a working Rust toolchain is required.

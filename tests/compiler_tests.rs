@@ -10,7 +10,7 @@ use qw::error::ErrorCategory;
 use qw::fmt::format_qw;
 use qw::lexer::Lexer;
 use qw::token::TokenKind;
-use qw::{check_source, compile_to_rust, compile_to_rust_os};
+use qw::{check_source, compile_to_rust};
 
 fn run_e2e(qw_source: &str, test_name: &str) -> String {
     let rust_code = compile_to_rust(qw_source, &format!("{}.qw", test_name), false)
@@ -355,126 +355,6 @@ say apply_twice()
         rust
     );
     assert_eq!(run_e2e(src, "e2e_local_closure").trim(), "12");
-}
-
-#[test]
-fn test_os_freestanding_codegen() {
-    let src = r#"
-enum KernelState
-    Ready
-    Failed(int)
-end
-
-fn kernel_main() -> int
-    say "QW kernel booted"
-    var count = 0
-    while count < 3
-        say "tick {count}"
-        count = count + 1
-    end
-    return 0
-end
-
-var status = kernel_main()
-say "status {status}"
-var state = KernelState.Failed(3)
-say state
-"#;
-    let rust = compile_to_rust_os(src, "kernel.qw", true)
-        .expect("--os codegen must succeed in strict mode");
-
-    // Freestanding and Limine boot protocol markers.
-    for expected in [
-        "#![no_std]",
-        "#![no_main]",
-        "#[panic_handler]",
-        "fn _start() -> !",
-        ".limine_requests_start",
-        ".limine_requests_end",
-        "0xf9562b2d5c95a6c8",
-        "struct Uart",
-        "core::arch::asm!",
-        "fn qw_kernel_print",
-        "fn qw_kernel_fmt",
-        "impl core::fmt::Display for qw_e_KernelState",
-        "\"cli\", \"hlt\"",
-    ] {
-        assert!(
-            rust.contains(expected),
-            "--os output must contain `{}`, got:\n{}",
-            expected,
-            rust
-        );
-    }
-    // The kernel must NOT use std-only println!.
-    assert!(
-        !rust.contains("println!"),
-        "--os output must not use std println!, got:\n{}",
-        rust
-    );
-    assert!(
-        !rust.contains("impl std::fmt::Display"),
-        "--os output must not implement Display through std"
-    );
-
-    // The emitted code must compile as a freestanding staticlib.
-    let tmp_dir = env::temp_dir().join("qw_test_os_kernel");
-    let _ = fs::create_dir_all(&tmp_dir);
-    let rs_path = tmp_dir.join("kernel.rs");
-    let lib_path = tmp_dir.join("libkernel.a");
-    fs::write(&rs_path, &rust).expect("write kernel.rs");
-
-    let compile = Command::new("rustc")
-        .arg(&rs_path)
-        .arg("--crate-type")
-        .arg("staticlib")
-        .arg("--edition")
-        .arg("2021")
-        .arg("-C")
-        .arg("panic=abort")
-        .arg("-o")
-        .arg(&lib_path)
-        .output()
-        .expect("rustc must be installed to run --os tests");
-    assert!(
-        compile.status.success(),
-        "rustc failed to compile --os output:\n{}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
-}
-
-#[test]
-fn test_os_rejects_features_without_a_kernel_runtime() {
-    for (src, feature) in [
-        ("var text = \"kernel\"\nsay text\n", "Type 'str'"),
-        (
-            "try\n    say \"work\"\ncatch\n    say \"failed\"\nend\n",
-            "`try/catch`",
-        ),
-        ("var now = time_now_ms()\n", "Built-in function `time_now_ms`"),
-    ] {
-        let err = compile_to_rust_os(src, "unsupported_os.qw", false)
-            .expect_err("unsupported OS features should fail before Rust codegen");
-        assert_eq!(err.category, ErrorCategory::Semantic);
-        assert!(
-            err.message.contains(feature),
-            "expected diagnostic for {}, got: {}",
-            feature,
-            err.message
-        );
-    }
-}
-
-#[test]
-fn test_os_examples_pass_os_validation() {
-    for (file, src) in [
-        ("kernel.qw", include_str!("../examples/kernel.qw")),
-        ("kernel_math.qw", include_str!("../examples/kernel_math.qw")),
-        ("kernel_types.qw", include_str!("../examples/kernel_types.qw")),
-    ] {
-        compile_to_rust_os(src, file, true)
-            .unwrap_or_else(|err| panic!("{} should compile in OS mode: {}", file, err));
-    }
 }
 
 #[test]
@@ -924,6 +804,67 @@ fn test_consts_reference_module_globals() {
     assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
     let out = Command::new(&bin_path).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "6\n11\n3");
+}
+
+#[test]
+fn test_strict_checks_call_argument_types() {
+    // A user function argument must match its declared parameter.
+    let err = qw::check_source(
+        "fn f(x: int) -> int\n    return x\nend\nsay f(\"s\")\n",
+        "t.qw",
+        true,
+    )
+    .expect_err("strict mode must reject a str passed to an int parameter");
+    assert!(
+        err.to_string()
+            .contains("Function 'f' argument 1 expects 'int', got 'str'"),
+        "{}",
+        err
+    );
+
+    // Imported module functions are checked too, and spelled the way the user wrote them.
+    let dir = env::temp_dir().join("qw_test_arg_types");
+    let _ = fs::create_dir_all(&dir);
+    fs::write(dir.join("nums.qw"), "fn even(v: int) -> bool\n    return v % 2 == 0\nend\n").unwrap();
+    let main = dir.join("main.qw");
+    let src = "import nums\nsay nums.even(\"x\")\n";
+    fs::write(&main, src).unwrap();
+    let err = qw::check_source(src, main.to_str().unwrap(), true)
+        .expect_err("module function arguments must be checked");
+    assert!(
+        err.to_string()
+            .contains("Function 'nums.even' argument 1 expects 'int', got 'str'"),
+        "{}",
+        err
+    );
+
+    // Element types are checked, but a bare `list` parameter accepts any list,
+    // and an int literal still widens for a float parameter.
+    assert!(qw::check_source(
+        "fn g(v: list[int]) -> int\n    return len(v)\nend\nsay g([\"a\"])\n",
+        "t.qw",
+        true
+    )
+    .is_err());
+    assert!(qw::check_source(
+        "fn g(v: list) -> int\n    return len(v)\nend\nsay g([\"a\"])\nsay g([1])\n",
+        "t.qw",
+        true
+    )
+    .is_ok());
+    assert!(qw::check_source(
+        "fn h(x: float) -> int\n    return int(x)\nend\nsay h(3)\n",
+        "t.qw",
+        true
+    )
+    .is_ok());
+    // Relaxed mode keeps its dynamic fallback behaviour.
+    assert!(qw::check_source(
+        "fn f(x: int) -> int\n    return x\nend\nsay f(\"s\")\n",
+        "t.qw",
+        false
+    )
+    .is_ok());
 }
 
 #[test]

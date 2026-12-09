@@ -3,7 +3,7 @@
 QW is a small, Python-style language that compiles to Rust. You write `.qw` files; the compiler
 type-checks them, generates Rust, and calls `rustc` to produce a native program.
 
-> **Status: early, experimental (v4.4.0).** QW works for small programs and teaching, but it is
+> **Status: early, experimental (v4.5.0).** QW works for small programs and teaching, but it is
 > not production-ready. The known gaps are listed honestly below and in
 > [`KNOW_ISSUE.md`](KNOW_ISSUE.md).
 
@@ -43,7 +43,6 @@ Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 - Rust toolchain (`rustup`). On Windows this repo was built with `stable-x86_64-pc-windows-gnu`.
   The MSVC toolchain was not tested.
 - `curl` on your PATH, only if your program uses `https://` URLs.
-- For `qw build --os` only: the `x86_64-unknown-none` target (`rustup target add x86_64-unknown-none`).
 
 ## Install
 
@@ -138,36 +137,8 @@ Division: `/` always gives a decimal (`7 / 2` is `3.5`). `//` is floor division 
 | `qw install <git_url>` | Install a module repository |
 | `qw update` | Pull the source repo and reinstall `qw` |
 | `qw lsp` | Start the language server (stdio) |
-| `qw emit --os` / `qw build --os` | Freestanding `no_std` output (experimental, see below) |
 
 `--strict` rejects dynamic fallbacks. Dictionaries with mixed value types are accepted.
-
-## Bare-metal kernel (experimental)
-
-Install the bare-metal target, then build the sample kernel:
-
-```powershell
-rustup target add x86_64-unknown-none
-qw build examples\kernel.qw --os --strict
-```
-
-For slightly more advanced kernel examples:
-
-```powershell
-qw build examples\kernel_math.qw --os --strict
-qw build examples\kernel_types.qw --os --strict
-```
-
-This produces `.qw_build\kernel.elf`, a freestanding ELF kernel with Limine
-request markers (the linked image carries a `.limine_requests` section at the 1 MiB load
-address) and COM1 serial output. It does **not** create an ISO or disk image; you must
-package the ELF with Limine to boot it, naming the kernel file `qw-kernel` to match
-`templates/kernel/limine.cfg`. Booting it in QEMU or on hardware is not yet verified.
-The current kernel backend supports primitive numeric/boolean logic, functions, control flow,
-and structs/enums made from supported types. String literals can be printed directly with `say`;
-allocated strings, collections, closures, threads, exception handling, and OS/file/network
-builtins are not supported yet and are rejected during QW validation.
-See [`OS_ROADMAP.md`](OS_ROADMAP.md) and [`templates/kernel/README.md`](templates/kernel/README.md).
 
 ## Editor support (VS Code)
 
@@ -200,7 +171,6 @@ Explorer. The LSP has no go-to-definition, rename, or formatting yet.
 - [`BUGS_AND_IMPROVEMENTS.md`](BUGS_AND_IMPROVEMENTS.md) — full findings log with a status table
 - [`PROJECT_STATE.md`](PROJECT_STATE.md) — current status and roadmap
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes
-- [`OS_ROADMAP.md`](OS_ROADMAP.md) — plan for bare-metal work
 - [`AGENTS.md`](AGENTS.md) — notes for contributors and coding agents
 
 ## Testing

@@ -6,7 +6,6 @@ pub mod fmt;
 pub mod lexer;
 pub mod lsp;
 pub mod modules;
-mod os;
 pub mod parser;
 pub mod repl;
 pub mod runtime;
@@ -24,21 +23,6 @@ use parser::Parser;
 use semantic::SemanticAnalyzer;
 
 pub fn compile_to_rust(source: &str, file: &str, strict: bool) -> Result<String, QwError> {
-    compile_to_rust_with_mode(source, file, strict, false)
-}
-
-/// Compile to freestanding (`no_std`) Rust targeting a kernel entry point.
-/// Used by `qw --os` / `qw build --os`.
-pub fn compile_to_rust_os(source: &str, file: &str, strict: bool) -> Result<String, QwError> {
-    compile_to_rust_with_mode(source, file, strict, true)
-}
-
-fn compile_to_rust_with_mode(
-    source: &str,
-    file: &str,
-    strict: bool,
-    os: bool,
-) -> Result<String, QwError> {
     let mut lexer = Lexer::new(source, file);
     let tokens = lexer.tokenize()?;
 
@@ -52,11 +36,7 @@ fn compile_to_rust_with_mode(
     let mut analyzer = SemanticAnalyzer::new(file, strict);
     let uses_dyn = analyzer.analyze(&mut program)?;
 
-    if os {
-        crate::os::validate_program(&program, file)?;
-    }
-
-    let generator = CodeGenerator::new(uses_dyn, os);
+    let generator = CodeGenerator::new(uses_dyn);
     Ok(generator.generate(&program))
 }
 

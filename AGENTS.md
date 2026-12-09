@@ -30,20 +30,3 @@ semantic → codegen to Rust), `tests/compiler_tests.rs` holds integration tests
   `SemanticAnalyzer::literal_fits_annotation`.
 - `fmt.rs` is line-based with a block stack: `enum` bodies push `BlockKind::Enum` so keyword-named
   variants (`match`, `if`, `case`) don't open blocks, and `end)` closes a closure argument.
-
-## `--os` freestanding mode (Stage 0 of the OS roadmap)
-- `qw build --os` / `qw emit --os` emit a `no_std` kernel. `compile_to_rust_os(src, file, strict)`
-  (in `src/lib.rs`) is the entry point; it passes `os=true` to `CodeGenerator`.
-- `CodeGenerator` has an `os: bool` field. In OS mode it emits `#![no_std]`, `#![no_main]`, a
-  `#[panic_handler]`, a `Uart` (COM1) driver, and `#[no_mangle] pub extern "C" fn _start() -> !`
-  instead of `fn main()`. `say` routes to `qw_kernel_print` (plain) / `qw_kernel_fmt(format_args!(..))`
-  (interpolated) instead of `println!`.
-- `QW_KERNEL_HELPERS_RS` in `src/runtime.rs` is the no_std helper set. It deliberately avoids
-  `alloc::format!` (which needs a global allocator) — formatting goes through `core::format_args!`
-  into a stack buffer (`StackBuf`). Do NOT reintroduce `alloc` there without adding a
-  `#[global_allocator]`.
-- The generated kernel compiles with `rustc --crate-type staticlib -C panic=abort` (unwinding panics
-  are unavailable without std). The kernel template crate lives in `templates/kernel/`
-  (`Cargo.toml` with `panic = "abort"`, `linker.ld` at 1M, `limine.cfg`).
-- Test: `test_os_freestanding_codegen` in `tests/compiler_tests.rs` asserts the markers and compiles
-  the emitted code as a staticlib.

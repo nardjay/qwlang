@@ -221,6 +221,38 @@ impl SemanticAnalyzer {
 
     /// A literal whose element type is still unknown (`[]`, `{}`) is acceptable
     /// for any matching declared container type, e.g. `var xs: list[int] = []`.
+    /// Strict-mode compatibility of a call argument with its declared parameter.
+    /// Loose types (`Unknown`, `Dyn`, `Null`) are never a mismatch: they mean the
+    /// checker has nothing to compare, and rejecting them would turn inference
+    /// gaps into false errors.
+    fn arg_type_ok(param: &QwType, arg: &QwType) -> bool {
+        if param == arg {
+            return true;
+        }
+        match param {
+            QwType::Unknown | QwType::Dyn | QwType::Void => true,
+            QwType::Float => matches!(arg, QwType::Int | QwType::Unknown | QwType::Dyn),
+            QwType::List(inner) => match arg {
+                // A bare `list` parameter declares no element type, so any list fits.
+                QwType::List(ai) => {
+                    matches!(**inner, QwType::Unknown | QwType::Dyn)
+                        || **ai == **inner
+                        || matches!(**ai, QwType::Unknown | QwType::Dyn)
+                }
+                other => Self::literal_fits_annotation(param, other),
+            },
+            QwType::Dict(declared) => match (declared, arg) {
+                (_, QwType::Dict(None)) => true,
+                (Some(pv), QwType::Dict(Some(av))) => **pv == **av || matches!(**av, QwType::Unknown | QwType::Dyn),
+                (None, QwType::Dict(_)) => true,
+                (_, other) => matches!(other, QwType::Unknown | QwType::Dyn),
+            },
+            QwType::Fn(..) => matches!(arg, QwType::Fn(..)),
+            QwType::Task(..) => matches!(arg, QwType::Task(..)),
+            _ => matches!(arg, QwType::Unknown | QwType::Dyn),
+        }
+    }
+
     fn literal_fits_annotation(declared: &QwType, actual: &QwType) -> bool {
         match (declared, actual) {
             (QwType::List(_), QwType::List(inner)) => **inner == QwType::Unknown,
@@ -1429,6 +1461,28 @@ impl SemanticAnalyzer {
                         arg_types.push(self.analyze_expr(arg)?);
                     }
 
+                    // Strict mode: an argument must satisfy its parameter's declared
+                    // type. Without this the mismatch only surfaced later in rustc,
+                    // after a full rebuild, as an error about `String` vs `i64`.
+                    if self.strict {
+                        for (i, (param_ty, arg_ty)) in
+                            sig.params.iter().zip(arg_types.iter()).enumerate()
+                        {
+                            if !Self::arg_type_ok(param_ty, arg_ty) {
+                                return Err(self.error(
+                                    format!(
+                                        "Function '{}' argument {} expects '{}', got '{}'",
+                                        display_fn_name(&resolved_name),
+                                        i + 1,
+                                        param_ty,
+                                        arg_ty
+                                    ),
+                                    span,
+                                ));
+                            }
+                        }
+                    }
+
                     if resolved_name == "push" {
                         if let ExprKind::Ident(list_name) = &args[0].kind {
                             let item_ty = arg_types[1].clone();
@@ -1598,4 +1652,10 @@ impl SemanticAnalyzer {
             span.column,
         )
     }
+}
+
+/// Namespaced internal names (`num__is_even`) read as dotted calls (`num.is_even`)
+/// in diagnostics, matching how the import-clash warnings spell them.
+fn display_fn_name(name: &str) -> String {
+    name.replace("__", ".")
 }

@@ -1,6 +1,6 @@
 [package]
 name = "qw"
-version = "4.4.0"
+version = "4.5.0"
 edition = "2021"
 description = "QW Programming Language v4.0.0 — Fast, strict, memory-safe systems & application language powered by Rust"
 

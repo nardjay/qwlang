@@ -1,5 +1,23 @@
 # Changelog
 
+## v4.5.0
+
+### Added
+- **Strict mode now checks call arguments.** `f("s")` against `fn f(x: int)` was accepted by
+  `qw check --strict` and only failed later inside rustc, after a full rebuild. It now reports
+  `Function 'f' argument 1 expects 'int', got 'str'`, for user functions and imported module
+  functions alike (`num.is_even("x")`). Element types of `list[...]` and `dict[str, V]` parameters
+  are checked; a bare `list`/`dict` parameter still accepts anything, `int` widens to `float`, and
+  relaxed mode is unchanged.
+
+### Removed
+- **The experimental `--os` / bare-metal kernel mode is gone** (`qw build --os`,
+  `qw emit --os`, `src/os.rs`, `QW_KERNEL_HELPERS_RS`, the `os` codegen path,
+  `templates/kernel/`, `examples/kernel*.qw`, `OS_ROADMAP.md`). It produced a `no_std` ELF that
+  had never been booted, and keeping it alive meant a parallel codegen path, a second runtime blob
+  and a kernel-only enum formatter for every feature touched since. Everything is recoverable from
+  the `v4.4.0` tag.
+
 ## v4.4.0
 
 ### Added
@@ -17,7 +35,6 @@
 - `const` holding a closure no longer emits an illegal `impl Fn` type annotation; inference carries it, as with `var`.
 - **`http_serve`/`http_serve_body` (M4)**: request bodies sent with `Transfer-Encoding: chunked` are now decoded (previously the handler saw an empty body; only `Content-Length` worked).
 - Interpolation scanning handles immediate, escaped, and backtick-delimited nested strings.
-- Kernel enums print through `core::fmt::Display` built from the variant names instead of `std::fmt::Display` + `format!`, which cannot exist in `no_std`.
 - LSP messages are parsed as JSON values instead of locating protocol fields with substring searches; malformed JSON gets a parse error response.
 
 ### Testing
