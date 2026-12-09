@@ -4,13 +4,37 @@
 //
 //     qw emit --os my_kernel.qw --strict > src/main.rs
 //
-// The content below is a minimal working kernel so the template builds out of
-// the box. Replace it with your own `qw emit --os` output.
+// The content below is a minimal kernel example. Its build and boot have not
+// yet been verified. Replace it with your own `qw emit --os` output.
 
 #![no_std]
 #![no_main]
 
 use core::fmt::{self, Write};
+
+#[used]
+#[link_section = ".limine_requests_start"]
+static LIMINE_REQUESTS_START: [u64; 4] = [
+    0xf6b8f4b39de7d1ae,
+    0xfab91a6940fcb9cf,
+    0x785c6ed015d3e316,
+    0x181e920a7852b9d9,
+];
+
+#[used]
+#[link_section = ".limine_requests"]
+static LIMINE_BASE_REVISION: [u64; 3] = [
+    0xf9562b2d5c95a6c8,
+    0x6a7b384944536bdc,
+    3,
+];
+
+#[used]
+#[link_section = ".limine_requests_end"]
+static LIMINE_REQUESTS_END: [u64; 2] = [
+    0xadc0e0531bb10d03,
+    0x9572709f31764c62,
+];
 
 /// Formats into a fixed stack buffer (no heap, no allocator required).
 struct StackBuf<'a> {
@@ -22,7 +46,10 @@ impl<'a> Write for StackBuf<'a> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         let bytes = s.as_bytes();
         let avail = self.buf.len().saturating_sub(self.pos);
-        let n = avail.min(bytes.len());
+        let mut n = avail.min(bytes.len());
+        while !s.is_char_boundary(n) {
+            n -= 1;
+        }
         self.buf[self.pos..self.pos + n].copy_from_slice(&bytes[..n]);
         self.pos += n;
         Ok(())
@@ -36,7 +63,8 @@ pub fn qw_kernel_fmt(args: fmt::Arguments) {
         let _ = fmt::write(&mut w, args);
         w.pos
     };
-    let s = core::str::from_utf8(&buf[..pos]).unwrap_or("");
+    let s = core::str::from_utf8(&buf[..pos])
+        .expect("kernel formatting buffer must contain valid UTF-8");
     let mut uart = Uart::new();
     uart.init();
     let _ = write!(uart, "{}", s);
@@ -47,7 +75,11 @@ fn qw_panic(info: &core::panic::PanicInfo) -> ! {
     let mut uart = Uart::new();
     uart.init();
     let _ = write!(uart, "KERNEL PANIC: {}\r\n", info);
-    loop {}
+    loop {
+        unsafe {
+            core::arch::asm!("cli", "hlt", options(nomem, nostack));
+        }
+    }
 }
 
 /// Minimal x86_64 serial port (COM1, 0x3F8) driver.
@@ -62,13 +94,27 @@ impl Uart {
 
     #[inline]
     fn read_reg(&self, offset: u16) -> u8 {
-        unsafe { core::ptr::read_volatile((self.base as usize + offset as usize) as *const u8) }
+        let value: u8;
+        unsafe {
+            core::arch::asm!(
+                "in al, dx",
+                in("dx") self.base + offset,
+                out("al") value,
+                options(nomem, nostack, preserves_flags)
+            );
+        }
+        value
     }
 
     #[inline]
     fn write_reg(&self, offset: u16, value: u8) {
         unsafe {
-            core::ptr::write_volatile((self.base as usize + offset as usize) as *mut u8, value)
+            core::arch::asm!(
+                "out dx, al",
+                in("dx") self.base + offset,
+                in("al") value,
+                options(nomem, nostack, preserves_flags)
+            );
         }
     }
 
@@ -109,5 +155,9 @@ pub extern "C" fn _start() -> ! {
     qw_uart.init();
     qw_kernel_print("QW kernel booted\n");
     qw_kernel_fmt(format_args!("serial ready at 0x{:X}\n", 0x3F8));
-    loop { core::hint::spin_loop(); }
+    loop {
+        unsafe {
+            core::arch::asm!("cli", "hlt", options(nomem, nostack));
+        }
+    }
 }

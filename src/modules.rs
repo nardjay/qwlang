@@ -141,6 +141,7 @@ fn collect_statements(
     let mut stmts = stmts;
     if let Some(ns) = module_ns {
         rename_local_types(&mut stmts, ns);
+        namespace_global_refs(&mut stmts, ns);
     }
     for stmt in stmts {
         match stmt {
@@ -277,6 +278,28 @@ fn collect_statements(
                     span,
                 });
             }
+            Stmt::ConstDecl {
+                name,
+                mut value,
+                ty,
+                span,
+            } => {
+                // A module-level `const` is referenced from the importer as
+                // `<module>__<NAME>` (see `rewrite_module_refs`), so it has to be
+                // namespaced here exactly like a module-level `var`.
+                let final_name = if let Some(ns) = module_ns {
+                    rewrite_expr(&mut value, ns);
+                    format!("{}__{}", ns, name)
+                } else {
+                    name
+                };
+                out.push(Stmt::ConstDecl {
+                    name: final_name,
+                    ty,
+                    value,
+                    span,
+                });
+            }
             Stmt::FnDecl {
                 name,
                 owner_struct,
@@ -388,6 +411,194 @@ fn rewrite_internal_calls(stmts: &mut [Stmt], ns: &str) {
     }
 }
 
+/// A module's own `var`/`const` globals are emitted as `<ns>__<name>`, so every
+/// place the module refers to them with a bare name must gain the same prefix —
+/// `const LIMIT = BASE + 1` has to become `config__LIMIT = config__BASE + 1`.
+///
+/// Shadowing is resolved per top-level statement: inside a function, its
+/// parameters and local declarations keep their plain names, so a function that
+/// declares its own `b` still refers to that local and the module global `b`
+/// remains reachable from the functions that do not shadow it.
+fn namespace_global_refs(stmts: &mut [Stmt], ns: &str) {
+    let globals: HashSet<String> = stmts
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::VarDecl { name, .. } | Stmt::ConstDecl { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    if globals.is_empty() {
+        return;
+    }
+
+    for stmt in stmts.iter_mut() {
+        // Shadowed names: only names that are also module globals matter.
+        let mut shadowed: HashSet<String> = HashSet::new();
+        match stmt {
+            Stmt::StructDecl { .. } | Stmt::EnumDecl { .. } => continue,
+            Stmt::FnDecl { params, body, .. } => {
+                for p in params.iter() {
+                    shadowed.insert(p.name.clone());
+                }
+                for s in body.iter() {
+                    collect_bound_names(s, &mut shadowed);
+                }
+                let blocked: HashSet<String> = shadowed
+                    .into_iter()
+                    .filter(|n| globals.contains(n))
+                    .collect();
+                rewrite_global_refs(body, &globals, ns, &blocked);
+            }
+            other => {
+                // The declaration name itself is the global, so look only at what
+                // the statement's expressions bind (closures, nested functions).
+                collect_outer_bindings(other, &mut shadowed);
+                let blocked: HashSet<String> = shadowed
+                    .into_iter()
+                    .filter(|n| globals.contains(n))
+                    .collect();
+                rewrite_global_refs(std::slice::from_mut(other), &globals, ns, &blocked);
+            }
+        }
+    }
+}
+
+/// Bindings introduced by the expressions of a single top-level statement, used
+/// to decide which module globals that statement shadows.
+fn collect_outer_bindings(stmt: &Stmt, out: &mut HashSet<String>) {
+    match stmt {
+        Stmt::VarDecl { value, .. } | Stmt::ConstDecl { value, .. } => {
+            collect_bound_names_in_expr(value, out);
+        }
+        other => collect_bound_names(other, out),
+    }
+}
+
+/// Prefixes every bare reference to a module global, except the names in
+/// `blocked` (the ones this scope shadows).
+fn rewrite_global_refs(stmts: &mut [Stmt], globals: &HashSet<String>, ns: &str, blocked: &HashSet<String>) {
+    walk_stmts(
+        stmts,
+        &mut |_s: &mut Stmt| {},
+        &mut |e: &mut Expr| {
+            let name = match &e.kind {
+                ExprKind::Ident(n) if globals.contains(n) => Some(n.clone()),
+                ExprKind::Call { callee, callee_is_var, .. } if *callee_is_var && globals.contains(callee) => {
+                    Some(callee.clone())
+                }
+                _ => None,
+            };
+            let Some(n) = name else { return };
+            if blocked.contains(&n) {
+                return;
+            }
+            match &mut e.kind {
+                ExprKind::Ident(old) => *old = format!("{}__{}", ns, n),
+                ExprKind::Call { callee, .. } => *callee = format!("{}__{}", ns, n),
+                _ => {}
+            }
+        },
+    );
+}
+
+/// Collects every name a statement tree binds, so `namespace_global_refs` can
+/// avoid rewriting it.
+fn collect_bound_names(stmt: &Stmt, out: &mut HashSet<String>) {
+    match stmt {
+        Stmt::VarDecl { name, value, .. } | Stmt::ConstDecl { name, value, .. } => {
+            out.insert(name.clone());
+            collect_bound_names_in_expr(value, out);
+        }
+        Stmt::Assign { value, .. } | Stmt::IndexAssign { value, .. } | Stmt::FieldAssign { value, .. } => {
+            collect_bound_names_in_expr(value, out);
+        }
+        Stmt::Say { expr, .. } | Stmt::Throw { expr, .. } | Stmt::ExprStmt { expr, .. } => {
+            collect_bound_names_in_expr(expr, out);
+        }
+        Stmt::If { branches, else_body, .. } => {
+            for (c, b) in branches {
+                collect_bound_names_in_expr(c, out);
+                b.iter().for_each(|s| collect_bound_names(s, out));
+            }
+            if let Some(b) = else_body {
+                b.iter().for_each(|s| collect_bound_names(s, out));
+            }
+        }
+        Stmt::While { condition, body, .. } | Stmt::Repeat { count: condition, body, .. } => {
+            collect_bound_names_in_expr(condition, out);
+            body.iter().for_each(|s| collect_bound_names(s, out));
+        }
+        Stmt::For { var_name, iterable, body, .. } => {
+            out.insert(var_name.clone());
+            collect_bound_names_in_expr(iterable, out);
+            body.iter().for_each(|s| collect_bound_names(s, out));
+        }
+        Stmt::Match { expr, cases, else_body, .. } => {
+            collect_bound_names_in_expr(expr, out);
+            for c in cases {
+                if let MatchPattern::Enum { bindings, .. } = &c.pattern {
+                    for b in bindings {
+                        out.insert(b.clone());
+                    }
+                }
+                if let MatchPattern::Expr(p) = &c.pattern {
+                    collect_bound_names_in_expr(p, out);
+                }
+                c.body.iter().for_each(|s| collect_bound_names(s, out));
+            }
+            if let Some(b) = else_body {
+                b.iter().for_each(|s| collect_bound_names(s, out));
+            }
+        }
+        Stmt::TryCatch { try_body, catch_body, err_var, .. } => {
+            if let Some(v) = err_var {
+                out.insert(v.clone());
+            }
+            try_body.iter().for_each(|s| collect_bound_names(s, out));
+            catch_body.iter().for_each(|s| collect_bound_names(s, out));
+        }
+        Stmt::FnDecl { params, body, .. } => {
+            for p in params {
+                out.insert(p.name.clone());
+            }
+            body.iter().for_each(|s| collect_bound_names(s, out));
+        }
+        Stmt::Return { value: Some(e), .. } => collect_bound_names_in_expr(e, out),
+        _ => {}
+    }
+}
+
+fn collect_bound_names_in_expr(expr: &Expr, out: &mut HashSet<String>) {
+    match &expr.kind {
+        ExprKind::Interp(parts) => {
+            for p in parts {
+                if let InterpPart::Expr(e) = p {
+                    collect_bound_names_in_expr(e, out);
+                }
+            }
+        }
+        ExprKind::List(items) => items.iter().for_each(|i| collect_bound_names_in_expr(i, out)),
+        ExprKind::Dict(entries) | ExprKind::StructInit { fields: entries, .. } => {
+            entries.iter().for_each(|(_, v)| collect_bound_names_in_expr(v, out))
+        }
+        ExprKind::Index { target, index } | ExprKind::Binary { left: target, right: index, .. } => {
+            collect_bound_names_in_expr(target, out);
+            collect_bound_names_in_expr(index, out);
+        }
+        ExprKind::Field { target, .. } | ExprKind::Unary { right: target, .. } | ExprKind::Spawn(target) => {
+            collect_bound_names_in_expr(target, out)
+        }
+        ExprKind::Closure { params, body, .. } => {
+            for p in params {
+                out.insert(p.name.clone());
+            }
+            body.iter().for_each(|s| collect_bound_names(s, out));
+        }
+        ExprKind::Call { args, .. } => args.iter().for_each(|a| collect_bound_names_in_expr(a, out)),
+        _ => {}
+    }
+}
+
 fn rewrite_expr(expr: &mut Expr, ns: &str) {
     match &mut expr.kind {
         ExprKind::Interp(parts) => {
@@ -436,7 +647,8 @@ fn rewrite_expr(expr: &mut Expr, ns: &str) {
                 "input", "len", "num", "int", "str", "push", "pop", "read_file", "write_file",
                 "append_file", "file_exists", "exec", "exec_output", "args", "split", "join",
                 "contains", "replace", "trim", "substr", "chars", "starts_with", "ends_with",
-                "sleep", "http_get", "http_post", "http_serve", "http_serve_body", "join_task", "map", "filter", "json_parse",
+                "sleep", "http_get", "http_post", "http_serve", "http_serve_body",
+                "gui_window", "gui_text", "gui_button", "join_task", "map", "filter", "json_parse",
                 "json_stringify", "random_int", "random_float", "time_now_ms", "time_now_sec",
                 "env_get", "env_set", "os_list_dir", "os_mkdir", "os_remove", "sqrt", "abs",
                 "floor", "ceil", "sin", "cos", "pow",
@@ -688,6 +900,7 @@ fn std_source(module: &str) -> Option<&'static str> {
         "std.text" => Some(include_str!("../std/text.qw")),
         "std.list" => Some(include_str!("../std/list.qw")),
         "std.time" => Some(include_str!("../std/time.qw")),
+        "std.ui" => Some(include_str!("../std/ui.qw")),
         _ => None,
     }
 }

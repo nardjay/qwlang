@@ -6,6 +6,7 @@ pub mod fmt;
 pub mod lexer;
 pub mod lsp;
 pub mod modules;
+mod os;
 pub mod parser;
 pub mod repl;
 pub mod runtime;
@@ -50,6 +51,10 @@ fn compile_to_rust_with_mode(
 
     let mut analyzer = SemanticAnalyzer::new(file, strict);
     let uses_dyn = analyzer.analyze(&mut program)?;
+
+    if os {
+        crate::os::validate_program(&program, file)?;
+    }
 
     let generator = CodeGenerator::new(uses_dyn, os);
     Ok(generator.generate(&program))

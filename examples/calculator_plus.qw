@@ -1,0 +1,81 @@
+# Interactive calculator with input validation and a session history.
+
+fn normalize_spaces(text: str) -> str
+    var result = ""
+    var previous_space = true
+    for ch in chars(trim(text))
+        if ch == " "
+            if not previous_space
+                result = result + " "
+            end
+            previous_space = true
+        else
+            result = result + ch
+            previous_space = false
+        end
+    end
+    return trim(result)
+end
+
+say "=== QW Calculator Plus ==="
+say "Enter: number operator number  (operators: + - * /)"
+say "Type h for history, q to quit."
+
+var history: list[str] = []
+var running = true
+
+while running
+    var line = normalize_spaces(input("> "))
+    if line == "q"
+        running = false
+    else if line == "h"
+        if len(history) == 0
+            say "No calculations yet."
+        else
+            for entry in history
+                say entry
+            end
+        end
+    else
+        var parts = split(line, " ")
+        if len(parts) != 3
+            say "Use: number operator number"
+        else
+            try
+                var a = num(parts[0])
+                var op = parts[1]
+                var b = num(parts[2])
+                var answer = 0.0
+                var valid = true
+
+                if op == "+"
+                    answer = a + b
+                else if op == "-"
+                    answer = a - b
+                else if op == "*"
+                    answer = a * b
+                else if op == "/"
+                    if b == 0.0
+                        say "Cannot divide by zero."
+                        valid = false
+                    else
+                        answer = a / b
+                    end
+                else
+                    say "Unknown operator: {op}"
+                    valid = false
+                end
+
+                if valid
+                    var entry = "{a} {op} {b} = {answer}"
+                    push(history, entry)
+                    say "= {answer}"
+                end
+            catch error
+                say "Please enter valid numbers."
+            end
+        end
+    end
+end
+
+say "Bye!"

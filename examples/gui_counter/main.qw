@@ -1,0 +1,122 @@
+import std.ui
+
+fn digit_input(current: str, digit: str, fresh: bool) -> str
+    if fresh or current == "0"
+        return digit
+    end
+    return current + digit
+end
+
+var display = "0"
+var stored = 0.0
+var pending = ""
+var fresh = true
+
+ui.window("QW Calculator", 420, 540, fn()
+    ui.heading("QW Calculator")
+    ui.text(display, 28, 132, 40)
+
+    if ui.button("C", 28, 158, 82, 56)
+        display = "0"
+        stored = 0.0
+        pending = ""
+        fresh = true
+    end
+    if ui.button("+/-", 122, 158, 82, 56)
+        display = str(-num(display))
+        fresh = false
+    end
+    if ui.button("%", 216, 158, 82, 56)
+        display = str(num(display) / 100)
+        fresh = false
+    end
+    if ui.button("/", 310, 158, 82, 56)
+        stored = num(display)
+        pending = "/"
+        fresh = true
+    end
+
+    if ui.button("7", 28, 228, 82, 56)
+        display = digit_input(display, "7", fresh)
+        fresh = false
+    end
+    if ui.button("8", 122, 228, 82, 56)
+        display = digit_input(display, "8", fresh)
+        fresh = false
+    end
+    if ui.button("9", 216, 228, 82, 56)
+        display = digit_input(display, "9", fresh)
+        fresh = false
+    end
+    if ui.button("*", 310, 228, 82, 56)
+        stored = num(display)
+        pending = "*"
+        fresh = true
+    end
+
+    if ui.button("4", 28, 298, 82, 56)
+        display = digit_input(display, "4", fresh)
+        fresh = false
+    end
+    if ui.button("5", 122, 298, 82, 56)
+        display = digit_input(display, "5", fresh)
+        fresh = false
+    end
+    if ui.button("6", 216, 298, 82, 56)
+        display = digit_input(display, "6", fresh)
+        fresh = false
+    end
+    if ui.button("-", 310, 298, 82, 56)
+        stored = num(display)
+        pending = "-"
+        fresh = true
+    end
+
+    if ui.button("1", 28, 368, 82, 56)
+        display = digit_input(display, "1", fresh)
+        fresh = false
+    end
+    if ui.button("2", 122, 368, 82, 56)
+        display = digit_input(display, "2", fresh)
+        fresh = false
+    end
+    if ui.button("3", 216, 368, 82, 56)
+        display = digit_input(display, "3", fresh)
+        fresh = false
+    end
+    if ui.button("+", 310, 368, 82, 56)
+        stored = num(display)
+        pending = "+"
+        fresh = true
+    end
+
+    if ui.button("0", 28, 438, 176, 56)
+        display = digit_input(display, "0", fresh)
+        fresh = false
+    end
+    if ui.button(".", 216, 438, 82, 56)
+        if fresh
+            display = "0."
+        else if not contains(display, ".")
+            display = display + "."
+        end
+        fresh = false
+    end
+    if ui.button("=", 310, 438, 82, 56)
+        if pending == "+"
+            display = str(stored + num(display))
+        else if pending == "-"
+            display = str(stored - num(display))
+        else if pending == "*"
+            display = str(stored * num(display))
+        else if pending == "/"
+            if num(display) == 0
+                display = "Cannot divide by zero"
+            else
+                display = str(stored / num(display))
+            end
+        end
+        pending = ""
+        fresh = true
+    end
+end)

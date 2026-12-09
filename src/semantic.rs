@@ -145,6 +145,33 @@ impl SemanticAnalyzer {
         add_builtin("http_post", vec![QwType::Str, QwType::Str], QwType::Str, 2, 2);
         add_builtin("http_serve", vec![QwType::Int, QwType::Unknown], QwType::Void, 2, 2);
         add_builtin("http_serve_body", vec![QwType::Int, QwType::Unknown], QwType::Void, 2, 2);
+        add_builtin(
+            "gui_window",
+            vec![QwType::Str, QwType::Int, QwType::Int, QwType::Unknown],
+            QwType::Void,
+            4,
+            4,
+        );
+        add_builtin(
+            "gui_text",
+            vec![QwType::Str, QwType::Int, QwType::Int, QwType::Int],
+            QwType::Void,
+            4,
+            4,
+        );
+        add_builtin(
+            "gui_button",
+            vec![
+                QwType::Str,
+                QwType::Int,
+                QwType::Int,
+                QwType::Int,
+                QwType::Int,
+            ],
+            QwType::Bool,
+            5,
+            5,
+        );
         add_builtin("json_parse", vec![QwType::Str], QwType::Dyn, 1, 1);
         add_builtin("json_stringify", vec![QwType::Unknown], QwType::Str, 1, 1);
         add_builtin("random_int", vec![QwType::Int, QwType::Int], QwType::Int, 2, 2);
@@ -480,9 +507,39 @@ impl SemanticAnalyzer {
                 name,
                 ty,
                 value,
-                ..
+                span,
             } => {
                 let val_ty = self.analyze_expr(value)?;
+                if !matches!(ty, QwType::Unknown) {
+                    if self.strict
+                        && *ty != val_ty
+                        && !matches!(val_ty, QwType::Unknown)
+                        && !Self::literal_fits_annotation(ty, &val_ty)
+                        && !(*ty == QwType::Float && val_ty == QwType::Int)
+                    {
+                        return Err(self.error(
+                            format!(
+                                "Strict type mismatch for constant '{}': expected '{}', got '{}'",
+                                name, ty, val_ty
+                            ),
+                            *span,
+                        ));
+                    }
+                    if let QwType::Dict(Some(_)) = ty {
+                        if let ExprKind::Dict(entries) = &value.kind {
+                            for (_, v) in entries {
+                                if Self::dict_value_error(ty, &v.ty) {
+                                    return Err(self.error(
+                                        format!("Dict value in constant '{}' does not match declared type '{}'", name, ty),
+                                        *span,
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    self.define_var(name, ty.clone());
+                    return Ok(());
+                }
                 *ty = val_ty.clone();
                 self.define_var(name, val_ty);
                 Ok(())
@@ -980,7 +1037,15 @@ impl SemanticAnalyzer {
                     args: moved_args,
                 };
             } else {
-                let resolved = if matches!(
+                let resolved = if module == "ui" && func == "window" {
+                    if self.in_function {
+                        return Err(self.error("'ui.window' can only be called at top level", span));
+                    }
+                    if !matches!(args.first().map(|arg| &arg.kind), Some(ExprKind::Str(_))) {
+                        return Err(self.error("'ui.window' title must be a string literal", span));
+                    }
+                    "gui_window".to_string()
+                } else if matches!(
                     module.as_str(),
                     "math" | "files" | "sys" | "net" | "thread" | "json" | "random" | "time" | "os"
                 ) {

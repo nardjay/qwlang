@@ -1,0 +1,15 @@
+# Freestanding kernel example: integer ranges, functions, and numeric math.
+fn sum_below(limit: int) -> int
+    var total = 0
+    for i in 0..limit
+        total += i
+    end
+    return total
+end
+
+const LIMIT = 10
+var total = sum_below(LIMIT)
+say "sum below {LIMIT} = {total}"
+
+var root = sqrt(81)
+say "sqrt(81) = {root}"

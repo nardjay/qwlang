@@ -12,6 +12,8 @@ use qw::repl::run_repl;
 use qw::{check_source, compile_to_rust, compile_to_rust_os};
 
 const VERSION: &str = "4.3.0";
+const OS_TARGET: &str = "x86_64-unknown-none";
+const OS_LINKER_SCRIPT: &str = include_str!("../templates/kernel/linker.ld");
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -238,14 +240,9 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
     let input_path = Path::new(path);
     let parent = input_path.parent().unwrap_or_else(|| Path::new("."));
 
-    if parent.join("qw.toml").exists() {
+    if !os && parent.join("qw.toml").exists() {
         let release = opt_level == "3";
-        build_with_cargo(parent, &rust_code, release)?;
-        let bin = parent
-            .join(".qw_build/cargo_app/target")
-            .join(if release { "release" } else { "debug" })
-            .join(if cfg!(windows) { "app.exe" } else { "app" });
-        return Ok(bin);
+        return build_with_cargo(parent, &rust_code, release);
     }
 
     let stem = input_path
@@ -266,7 +263,7 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
 
     let rs_path = build_dir.join(format!("{}.rs", stem));
     let bin_name = if os {
-        format!("lib{}.a", stem)
+        format!("{}.elf", stem)
     } else if cfg!(windows) {
         format!("{}.exe", stem)
     } else {
@@ -276,7 +273,7 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
 
     // Skip rustc when the generated code and settings are unchanged since the last build.
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    (rust_code.as_str(), opt_level, os).hash(&mut hasher);
+    (rust_code.as_str(), opt_level, os, OS_LINKER_SCRIPT).hash(&mut hasher);
     let stamp = format!("{:016x}", hasher.finish());
     let stamp_path = build_dir.join(format!("{}.stamp", stem));
     if bin_path.exists() && fs::read_to_string(&stamp_path).ok().as_deref() == Some(stamp.as_str()) {
@@ -293,13 +290,33 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
         )
     })?;
 
+    let linker_path = build_dir.join("kernel.ld");
+    if os {
+        fs::write(&linker_path, OS_LINKER_SCRIPT).map_err(|e| {
+            QwError::new(
+                ErrorCategory::Io,
+                format!("Failed to write kernel linker script: {}", e),
+                path,
+                0,
+                0,
+            )
+        })?;
+    }
+
     let mut cmd = Command::new("rustc");
     cmd.arg(&rs_path).arg("--edition").arg("2021");
     if os {
-        // Freestanding kernel: static library for the bare-metal x86_64 target.
-        cmd.arg("--crate-type").arg("staticlib")
-            .arg("--target").arg("x86_64-unknown-none")
-            .arg("-C").arg("panic=abort");
+        // Link a bootloader-loadable ELF kernel instead of an archive.
+        cmd.arg("--crate-type")
+            .arg("bin")
+            .arg("--target")
+            .arg(OS_TARGET)
+            .arg("-C")
+            .arg("panic=abort")
+            .arg("-C")
+            .arg("relocation-model=static")
+            .arg("-C")
+            .arg(format!("link-arg=-T{}", linker_path.display()));
     }
     let status = cmd
         .arg("-C")
@@ -333,7 +350,11 @@ fn build_artifacts(path: &str, opt_level: &str, strict: bool, os: bool) -> Resul
 
 fn cmd_build(path: &str, strict: bool, os: bool) -> Result<(), QwError> {
     let bin_path = build_artifacts(path, "3", strict, os)?;
-    println!("Built optimized executable: {}", bin_path.display());
+    if os {
+        println!("Built freestanding kernel ELF: {}", bin_path.display());
+    } else {
+        println!("Built optimized executable: {}", bin_path.display());
+    }
     Ok(())
 }
 
@@ -343,7 +364,8 @@ fn cmd_run(path: &str, strict: bool) -> Result<(), QwError> {
     if parent.join("qw.toml").exists() {
         let source = read_qw_file(path)?;
         let rust_code = compile_to_rust(&source, path, strict)?;
-        return build_with_cargo(parent, &rust_code, false);
+        build_with_cargo(parent, &rust_code, false)?;
+        return Ok(());
     }
 
     let bin_path = build_artifacts(path, "2", strict, false)?;

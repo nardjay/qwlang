@@ -4,7 +4,9 @@ use std::fmt::Write as _;
 use crate::ast::{
     AssignOp, BinaryOp, Expr, ExprKind, InterpPart, MatchPattern, Program, Stmt, UnaryOp,
 };
-use crate::runtime::{QW_DYN_RUNTIME_RS, QW_HELPERS_RS, QW_KERNEL_HELPERS_RS};
+use crate::runtime::{
+    QW_DYN_RUNTIME_RS, QW_GUI_RUNTIME_RS, QW_HELPERS_RS, QW_KERNEL_HELPERS_RS,
+};
 use crate::types::QwType;
 
 pub struct CodeGenerator {
@@ -32,6 +34,18 @@ impl CodeGenerator {
     }
 
     pub fn generate(mut self, program: &Program) -> String {
+        let gui_title = program.statements.iter().find_map(|stmt| match stmt {
+            Stmt::ExprStmt { expr, .. } => match &expr.kind {
+                ExprKind::Call { callee, args, .. } if callee == "gui_window" => {
+                    match args.first().map(|arg| &arg.kind) {
+                        Some(ExprKind::Str(title)) if args.len() == 4 => Some(title.clone()),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            },
+            _ => None,
+        });
         for stmt in &program.statements {
             if let Stmt::FnDecl { name, params, .. } = stmt {
                 let flags = params
@@ -51,6 +65,9 @@ impl CodeGenerator {
             self.output.push_str(QW_HELPERS_RS);
             if self.uses_dyn {
                 self.output.push_str(QW_DYN_RUNTIME_RS);
+            }
+            if gui_title.is_some() {
+                self.output.push_str(QW_GUI_RUNTIME_RS);
             }
         }
         self.output.push('\n');
@@ -86,11 +103,16 @@ impl CodeGenerator {
             for stmt in main_stmts {
                 self.emit_stmt(stmt);
             }
-            self.line("loop { core::hint::spin_loop(); }");
+            self.line("qw_kernel_idle();");
             self.indent -= 1;
             self.line("}");
         } else {
-            self.line("fn main() {");
+            if let Some(title) = gui_title {
+                self.line(&format!("#[macroquad::main({:?})]", title));
+                self.line("async fn main() {");
+            } else {
+                self.line("fn main() {");
+            }
             self.indent += 1;
             for stmt in main_stmts {
                 self.emit_stmt(stmt);
@@ -129,16 +151,56 @@ impl CodeGenerator {
                 }
                 self.indent -= 1;
                 self.line("}");
-                // Print variants without the internal `QwV_` prefix.
+                // Print variants without the internal `QwV_` prefix. In OS mode
+                // there is no `alloc`, so `format!("{:?}", self)` is unavailable:
+                // write each variant's own name straight to the formatter.
+                let fmt_crate = if self.os { "core::fmt" } else { "std::fmt" };
                 self.line(&format!(
-                    "impl std::fmt::Display for qw_e_{} {{",
-                    name
+                    "impl {}::Display for qw_e_{} {{",
+                    fmt_crate, name
                 ));
                 self.indent += 1;
-                self.line("fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {");
+                self.line(&format!(
+                    "fn fmt(&self, f: &mut {}::Formatter<'_>) -> {}::Result {{",
+                    fmt_crate, fmt_crate
+                ));
                 self.indent += 1;
-                self.line("let s = format!(\"{:?}\", self);");
-                self.line("write!(f, \"{}\", s.strip_prefix(\"QwV_\").unwrap_or(&s))");
+                if self.os {
+                    self.line("match self {");
+                    self.indent += 1;
+                    for v in variants {
+                        if v.payload_tys.is_empty() {
+                            self.line(&format!(
+                                "qw_e_{}::QwV_{} => f.write_str(\"{}\"),",
+                                name, v.name, v.name
+                            ));
+                        } else {
+                            let binds: Vec<String> = v
+                                .payload_tys
+                                .iter()
+                                .enumerate()
+                                .map(|(i, _)| format!("qw_d{}", i))
+                                .collect();
+                            // Payloads print through `Debug` (derived in core, no
+                            // `Display` or `alloc` needed).
+                            let placeholders = vec!["{:?}"; v.payload_tys.len()].join(", ");
+                            self.line(&format!(
+                                "qw_e_{}::QwV_{}({}) => write!(f, \"{}({})\", {}),",
+                                name,
+                                v.name,
+                                binds.join(", "),
+                                v.name,
+                                placeholders,
+                                binds.join(", ")
+                            ));
+                        }
+                    }
+                    self.indent -= 1;
+                    self.line("}");
+                } else {
+                    self.line("let s = format!(\"{:?}\", self);");
+                    self.line("write!(f, \"{}\", s.strip_prefix(\"QwV_\").unwrap_or(&s))");
+                }
                 self.indent -= 1;
                 self.line("}");
                 self.indent -= 1;
@@ -150,8 +212,14 @@ impl CodeGenerator {
                 value,
                 ..
             } => {
-                let expr_code = self.emit_expr(value);
-                self.line(&format!("let qw_v_{}: {} = {};", name, ty.rust_type(), expr_code));
+                // A closure value has no nameable Rust type (`impl Fn` is illegal in a
+                // `let`), so let inference carry it, exactly as `var` does.
+                if matches!(ty, QwType::Fn(_, _)) {
+                    self.line(&format!("let qw_v_{} = {};", name, self.emit_expr(value)));
+                } else {
+                    let expr_code = self.emit_expr_as(value, ty);
+                    self.line(&format!("let qw_v_{}: {} = {};", name, ty.rust_type(), expr_code));
+                }
             }
             Stmt::VarDecl {
                 name,
@@ -1035,6 +1103,27 @@ impl CodeGenerator {
                     "qw_http_serve_body({}, {})",
                     self.emit_expr(&args[0]),
                     self.emit_expr(&args[1])
+                ),
+                "gui_window" => format!(
+                    "qw_gui_window({}, {}, {}).await",
+                    self.emit_expr(&args[1]),
+                    self.emit_expr(&args[2]),
+                    self.emit_expr(&args[3])
+                ),
+                "gui_text" => format!(
+                    "qw_gui_text(&({}), {}, {}, {})",
+                    self.emit_expr(&args[0]),
+                    self.emit_expr(&args[1]),
+                    self.emit_expr(&args[2]),
+                    self.emit_expr(&args[3])
+                ),
+                "gui_button" => format!(
+                    "qw_gui_button(&({}), {}, {}, {}, {})",
+                    self.emit_expr(&args[0]),
+                    self.emit_expr(&args[1]),
+                    self.emit_expr(&args[2]),
+                    self.emit_expr(&args[3]),
+                    self.emit_expr(&args[4])
                 ),
                 "split" => format!(
                     "({}).split(&({})).map(|s| s.to_string()).collect::<Vec<String>>()",

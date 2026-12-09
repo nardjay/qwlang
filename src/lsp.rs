@@ -36,53 +36,90 @@ pub fn run_lsp() {
         let Some(msg) = read_message(&mut reader) else {
             return;
         };
-        let method = extract_json_str(&msg, r#""method":""#).unwrap_or_default();
+        let message = match parse_json(&msg) {
+            Ok(value) => value,
+            Err(()) => {
+                send(
+                    &mut writer,
+                    r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"ParseError"}}"#,
+                );
+                continue;
+            }
+        };
+        let method = message
+            .get("method")
+            .and_then(JsonValue::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let id = message
+            .get("id")
+            .map(JsonValue::to_json)
+            .unwrap_or_else(|| "null".to_string());
 
         match method.as_str() {
             "initialize" => {
-                if let Some(opts) = msg.find(r#""initializationOptions""#) {
-                    strict = msg[opts..].contains(r#""strict":true"#);
-                }
+                strict = message
+                    .get("params")
+                    .and_then(|params| params.get("initializationOptions"))
+                    .and_then(|opts| opts.get("strict"))
+                    .and_then(JsonValue::as_bool)
+                    .unwrap_or(false);
                 let body = format!(
                     r#"{{"jsonrpc":"2.0","id":{},"result":{{"capabilities":{{"textDocumentSync":{{"openClose":true,"change":1,"save":{{"includeText":true}}}},"hoverProvider":true,"completionProvider":{{"triggerCharacters":[".", "("]}},"signatureHelpProvider":{{"triggerCharacters":["(", ","]}},"serverInfo":{{"name":"qw-language-server","version":"{}"}}}}}}}}"#,
-                    request_id(&msg),
+                    id,
                     env!("CARGO_PKG_VERSION")
                 );
                 send(&mut writer, &body);
             }
             "textDocument/didOpen" => {
-                let uri = extract_json_str(&msg, r#""uri":""#)
+                let uri = json_path(&message, &["params", "textDocument", "uri"])
+                    .and_then(JsonValue::as_str)
                     .unwrap_or_else(|| r#"file:///main.qw"#.into());
-                let raw = extract_json_str(&msg, r#""text":""#).unwrap_or_default();
-                let text = unescape_json_str(&raw);
-                let path = uri_to_path(&uri);
-                refresh(&uri, text, &path, strict, &mut docs, &mut symbols, &mut writer);
+                let text = json_path(&message, &["params", "textDocument", "text"])
+                    .and_then(JsonValue::as_str)
+                    .unwrap_or_default();
+                let path = uri_to_path(uri);
+                refresh(uri, text.to_string(), &path, strict, &mut docs, &mut symbols, &mut writer);
             }
             // Full text sync is advertised, so change/save carry the whole file.
             // Without this arm the editor would only ever show the diagnostics from
             // the moment the tab was opened.
             "textDocument/didChange" | "textDocument/didSave" => {
-                let uri = extract_json_str(&msg, r#""uri":""#).unwrap_or_default();
-                let raw = match extract_json_str(&msg, r#""text":""#) {
+                let uri = match json_path(&message, &["params", "textDocument", "uri"])
+                    .and_then(JsonValue::as_str)
+                {
+                    Some(uri) => uri,
+                    None => continue,
+                };
+                let text = match if method == "textDocument/didChange" {
+                    json_path(&message, &["params", "contentChanges", "0", "text"])
+                } else {
+                    json_path(&message, &["params", "text"])
+                }
+                .and_then(JsonValue::as_str)
+                {
                     Some(t) => t,
                     None => continue,
                 };
-                let text = unescape_json_str(&raw);
-                let path = uri_to_path(&uri);
-                refresh(&uri, text, &path, strict, &mut docs, &mut symbols, &mut writer);
+                let path = uri_to_path(uri);
+                refresh(uri, text.to_string(), &path, strict, &mut docs, &mut symbols, &mut writer);
             }
             "textDocument/didClose" => {
-                let uri = extract_json_str(&msg, r#""uri":""#).unwrap_or_default();
-                docs.remove(&uri);
-                symbols.remove(&uri);
-                publish(&mut writer, &uri, r#"[]"#);
+                let uri = match json_path(&message, &["params", "textDocument", "uri"])
+                    .and_then(JsonValue::as_str)
+                {
+                    Some(uri) => uri,
+                    None => continue,
+                };
+                docs.remove(uri);
+                symbols.remove(uri);
+                publish(&mut writer, uri, r#"[]"#);
             }
             "textDocument/hover" => {
-                let id = request_id(&msg);
-                let uri = extract_json_str(&msg, r#""uri":""#).unwrap_or_default();
-                let info = match (docs.get(&uri), symbols.get(&uri)) {
+                let uri = request_uri(&message).unwrap_or_default();
+                let info = match (docs.get(uri), symbols.get(uri)) {
                     (Some(text), Some(table)) => {
-                        let (line, col) = extract_position(&msg, text);
+                        let (line, col) = extract_position(&message, text);
                         word_at(text, line, col).and_then(|w| {
                             // Prefer the catalogue entry for builtins: it documents
                             // the runtime behaviour, not just the shape.
@@ -108,11 +145,10 @@ pub fn run_lsp() {
                 send(&mut writer, &body);
             }
             "textDocument/signatureHelp" => {
-                let id = request_id(&msg);
-                let uri = extract_json_str(&msg, r#""uri":""#).unwrap_or_default();
-                let result = match (docs.get(&uri), symbols.get(&uri)) {
+                let uri = request_uri(&message).unwrap_or_default();
+                let result = match (docs.get(uri), symbols.get(uri)) {
                     (Some(text), Some(table)) => {
-                        let (line, col) = extract_position(&msg, text);
+                        let (line, col) = extract_position(&message, text);
                         signature_help(text, line, col, table)
                             .unwrap_or_else(|| "null".to_string())
                     }
@@ -122,11 +158,10 @@ pub fn run_lsp() {
                 send(&mut writer, &body);
             }
             "textDocument/completion" => {
-                let id = request_id(&msg);
-                let uri = extract_json_str(&msg, r#""uri":""#).unwrap_or_default();
-                let items = match (docs.get(&uri), symbols.get(&uri)) {
+                let uri = request_uri(&message).unwrap_or_default();
+                let items = match (docs.get(uri), symbols.get(uri)) {
                     (Some(text), Some(table)) => {
-                        let (line, col) = extract_position(&msg, text);
+                        let (line, col) = extract_position(&message, text);
                         completions(text, line, col, table)
                     }
                     _ => r#"[]"#.to_string(),
@@ -140,7 +175,7 @@ pub fn run_lsp() {
             "shutdown" => {
                 let body = format!(
                     r#"{{"jsonrpc":"2.0","id":{},"result":null}}"#,
-                    request_id(&msg)
+                    id
                 );
                 send(&mut writer, &body);
                 let _ = writer.flush();
@@ -152,8 +187,7 @@ pub fn run_lsp() {
             _ => {
                 // Requests must always be answered, otherwise the editor waits
                 // forever on features this server does not implement.
-                let id = request_id(&msg);
-                if msg.contains(r#""id":"#) {
+                if message.get("id").is_some() {
                     let body = format!(
                         r#"{{"jsonrpc":"2.0","id":{},"error":{{"code":-32601,"message":"MethodNotFound"}}}}"#,
                         id
@@ -304,6 +338,10 @@ http_get|3|http_get(url) -> str|GET a URL. http:// uses the built-in TCP client;
 http_post|3|http_post(url, body) -> str|POST a body to a URL, same transport rules as http_get.
 http_serve|3|http_serve(port, handler)|Serve HTTP on a port; handler(method, path) returns the response text.
 http_serve_body|3|http_serve_body(port, handler)|Like http_serve, but handler(method, path, body) also receives the request body.
+ui.window|3|ui.window(title, width, height, draw)|Open a native window and call draw once per frame. Use a string literal title and positive dimensions; the draw callback can update captured state.
+ui.heading|3|ui.heading(text)|Draw a heading near the top-left of the window.
+ui.text|3|ui.text(text, x, y, size)|Draw text at pixel coordinates.
+ui.button|3|ui.button(label, x, y, width, height) -> bool|Draw a button and return true on the frame it is clicked.
 json_parse|3|json_parse(text) -> value|Parse JSON text.
 json_stringify|3|json_stringify(value) -> str|Serialize a value as JSON text.
 random_int|3|random_int(low, high) -> int|Random integer in the range.
@@ -530,7 +568,6 @@ pub fn signature_help(text: &str, line: usize, col: usize, table: &SymbolTable) 
     if let Some(d) = doc {
         out.push_str(r#","documentation":"#);
         out.push_str(&escape_json_str(&d));
-        out.push('"');
     }
     out.push_str(r#","parameters":"#);
     if params.is_empty() {
@@ -604,29 +641,336 @@ fn word_at(text: &str, line: usize, col: usize) -> Option<String> {
     Some(word)
 }
 
-/// Returns the request id as raw JSON: a number, `null`, or a quoted string
-/// (string ids may contain commas, so they are read up to the closing quote).
-pub fn request_id(msg: &str) -> String {
-    let key = r#""id":"#;
-    let Some(idx) = msg.find(key) else {
-        return "1".to_string();
-    };
-    let rest = msg[idx + key.len()..].trim_start();
-    if let Some(body) = rest.strip_prefix('"') {
-        let mut escaped = false;
-        for (i, c) in body.char_indices() {
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                return rest[..i + 2].to_string();
+#[derive(Debug, Clone, PartialEq)]
+enum JsonValue {
+    Null,
+    Bool(bool),
+    Number(String),
+    String(String),
+    Array(Vec<JsonValue>),
+    Object(HashMap<String, JsonValue>),
+}
+
+impl JsonValue {
+    fn get(&self, key: &str) -> Option<&JsonValue> {
+        match self {
+            JsonValue::Object(fields) => fields.get(key),
+            _ => None,
+        }
+    }
+
+    fn as_str(&self) -> Option<&str> {
+        match self {
+            JsonValue::String(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    fn as_bool(&self) -> Option<bool> {
+        match self {
+            JsonValue::Bool(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    fn as_usize(&self) -> Option<usize> {
+        match self {
+            JsonValue::Number(value) => value.parse().ok(),
+            _ => None,
+        }
+    }
+
+    fn to_json(&self) -> String {
+        match self {
+            JsonValue::Null => "null".to_string(),
+            JsonValue::Bool(value) => value.to_string(),
+            JsonValue::Number(value) => value.clone(),
+            JsonValue::String(value) => escape_json_str(value),
+            JsonValue::Array(items) => {
+                let items = items.iter().map(JsonValue::to_json).collect::<Vec<_>>();
+                format!("[{}]", items.join(","))
+            }
+            JsonValue::Object(fields) => {
+                let fields = fields
+                    .iter()
+                    .map(|(key, value)| {
+                        format!("{}:{}", escape_json_str(key), value.to_json())
+                    })
+                    .collect::<Vec<_>>();
+                format!("{{{}}}", fields.join(","))
             }
         }
-        return "1".to_string();
     }
-    let end = rest.find([',', '}', ']']).unwrap_or(rest.len());
-    rest[..end].trim().to_string()
+}
+
+struct JsonParser<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> JsonParser<'a> {
+    fn new(input: &'a str) -> Self {
+        Self {
+            bytes: input.as_bytes(),
+            pos: 0,
+        }
+    }
+
+    fn parse(mut self) -> Result<JsonValue, ()> {
+        let value = self.parse_value()?;
+        self.skip_ws();
+        if self.pos == self.bytes.len() {
+            Ok(value)
+        } else {
+            Err(())
+        }
+    }
+
+    fn parse_value(&mut self) -> Result<JsonValue, ()> {
+        self.skip_ws();
+        match self.bytes.get(self.pos).copied().ok_or(())? {
+            b'n' => {
+                self.consume(b"null")?;
+                Ok(JsonValue::Null)
+            }
+            b't' => {
+                self.consume(b"true")?;
+                Ok(JsonValue::Bool(true))
+            }
+            b'f' => {
+                self.consume(b"false")?;
+                Ok(JsonValue::Bool(false))
+            }
+            b'"' => self.parse_string().map(JsonValue::String),
+            b'[' => self.parse_array(),
+            b'{' => self.parse_object(),
+            b'-' | b'0'..=b'9' => self.parse_number().map(JsonValue::Number),
+            _ => Err(()),
+        }
+    }
+
+    fn parse_array(&mut self) -> Result<JsonValue, ()> {
+        self.pos += 1;
+        self.skip_ws();
+        let mut items = Vec::new();
+        if self.take(b']') {
+            return Ok(JsonValue::Array(items));
+        }
+        loop {
+            items.push(self.parse_value()?);
+            self.skip_ws();
+            if self.take(b']') {
+                return Ok(JsonValue::Array(items));
+            }
+            if !self.take(b',') {
+                return Err(());
+            }
+        }
+    }
+
+    fn parse_object(&mut self) -> Result<JsonValue, ()> {
+        self.pos += 1;
+        self.skip_ws();
+        let mut fields = HashMap::new();
+        if self.take(b'}') {
+            return Ok(JsonValue::Object(fields));
+        }
+        loop {
+            self.skip_ws();
+            let key = self.parse_string()?;
+            self.skip_ws();
+            if !self.take(b':') {
+                return Err(());
+            }
+            let value = self.parse_value()?;
+            fields.insert(key, value);
+            self.skip_ws();
+            if self.take(b'}') {
+                return Ok(JsonValue::Object(fields));
+            }
+            if !self.take(b',') {
+                return Err(());
+            }
+        }
+    }
+
+    fn parse_string(&mut self) -> Result<String, ()> {
+        if !self.take(b'"') {
+            return Err(());
+        }
+        let mut out = String::new();
+        loop {
+            let byte = self.bytes.get(self.pos).copied().ok_or(())?;
+            match byte {
+                b'"' => {
+                    self.pos += 1;
+                    return Ok(out);
+                }
+                b'\\' => {
+                    self.pos += 1;
+                    let escaped = self.bytes.get(self.pos).copied().ok_or(())?;
+                    self.pos += 1;
+                    match escaped {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\x08'),
+                        b'f' => out.push('\x0c'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let first = self.parse_hex_u16()?;
+                            let code = if (0xD800..=0xDBFF).contains(&first) {
+                                if !self.bytes.get(self.pos..self.pos + 2).is_some_and(|s| s == b"\\u") {
+                                    return Err(());
+                                }
+                                self.pos += 2;
+                                let second = self.parse_hex_u16()?;
+                                if !(0xDC00..=0xDFFF).contains(&second) {
+                                    return Err(());
+                                }
+                                0x10000 + (((first as u32 - 0xD800) << 10) | (second as u32 - 0xDC00))
+                            } else if (0xDC00..=0xDFFF).contains(&first) {
+                                return Err(());
+                            } else {
+                                first as u32
+                            };
+                            out.push(char::from_u32(code).ok_or(())?);
+                        }
+                        _ => return Err(()),
+                    }
+                }
+                0..=0x1F => return Err(()),
+                _ => {
+                    let rest = std::str::from_utf8(&self.bytes[self.pos..]).map_err(|_| ())?;
+                    let ch = rest.chars().next().ok_or(())?;
+                    self.pos += ch.len_utf8();
+                    out.push(ch);
+                }
+            }
+        }
+    }
+
+    fn parse_hex_u16(&mut self) -> Result<u16, ()> {
+        let end = self.pos.checked_add(4).ok_or(())?;
+        let bytes = self.bytes.get(self.pos..end).ok_or(())?;
+        let text = std::str::from_utf8(bytes).map_err(|_| ())?;
+        let value = u16::from_str_radix(text, 16).map_err(|_| ())?;
+        self.pos = end;
+        Ok(value)
+    }
+
+    fn parse_number(&mut self) -> Result<String, ()> {
+        let start = self.pos;
+        self.take(b'-');
+        match self.bytes.get(self.pos).copied().ok_or(())? {
+            b'0' => self.pos += 1,
+            b'1'..=b'9' => {
+                self.pos += 1;
+                while self
+                    .bytes
+                    .get(self.pos)
+                    .is_some_and(|byte| byte.is_ascii_digit())
+                {
+                    self.pos += 1;
+                }
+            }
+            _ => return Err(()),
+        }
+        if self.take(b'.') {
+            let fraction_start = self.pos;
+            while self
+                .bytes
+                .get(self.pos)
+                .is_some_and(|byte| byte.is_ascii_digit())
+            {
+                self.pos += 1;
+            }
+            if fraction_start == self.pos {
+                return Err(());
+            }
+        }
+        if self.take(b'e') || self.take(b'E') {
+            if !self.take(b'+') {
+                self.take(b'-');
+            }
+            let exponent_start = self.pos;
+            while self
+                .bytes
+                .get(self.pos)
+                .is_some_and(|byte| byte.is_ascii_digit())
+            {
+                self.pos += 1;
+            }
+            if exponent_start == self.pos {
+                return Err(());
+            }
+        }
+        Ok(std::str::from_utf8(&self.bytes[start..self.pos])
+            .map_err(|_| ())?
+            .to_string())
+    }
+
+    fn consume(&mut self, value: &[u8]) -> Result<(), ()> {
+        if self.bytes.get(self.pos..self.pos + value.len()) == Some(value) {
+            self.pos += value.len();
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+
+    fn take(&mut self, byte: u8) -> bool {
+        if self.bytes.get(self.pos) == Some(&byte) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn skip_ws(&mut self) {
+        while self
+            .bytes
+            .get(self.pos)
+            .is_some_and(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+        {
+            self.pos += 1;
+        }
+    }
+}
+
+fn parse_json(input: &str) -> Result<JsonValue, ()> {
+    JsonParser::new(input).parse()
+}
+
+fn json_path<'a>(root: &'a JsonValue, path: &[&str]) -> Option<&'a JsonValue> {
+    let mut value = root;
+    for &key in path {
+        let next: &'a JsonValue = match value {
+            JsonValue::Array(items) => {
+                let index = key.parse::<usize>().ok()?;
+                items.get(index)?
+            }
+            JsonValue::Object(fields) => fields.get(key)?,
+            _ => return None,
+        };
+        value = next;
+    }
+    Some(value)
+}
+
+fn request_uri(message: &JsonValue) -> Option<&str> {
+    json_path(message, &["params", "textDocument", "uri"]).and_then(JsonValue::as_str)
+}
+
+/// Returns the request id as valid JSON, preserving strings, numbers, and null.
+pub fn request_id(msg: &str) -> String {
+    parse_json(msg)
+        .ok()
+        .and_then(|value| value.get("id").map(JsonValue::to_json))
+        .unwrap_or_else(|| "1".to_string())
 }
 
 /// Converts a UTF-16 code-unit column (LSP) into a char index for `line`.
@@ -648,13 +992,16 @@ pub fn char_to_utf16(line: &str, char_col: usize) -> usize {
 
 /// Reads `"position":{"line":L,"character":C}` in either key order and
 /// returns the line and a char index into `text`.
-fn extract_position(msg: &str, text: &str) -> (usize, usize) {
-    let Some(idx) = msg.find(r#""position""#) else {
-        return (0, 0);
-    };
-    let rest = &msg[idx..];
-    let line: usize = extract_json_field(rest, r#""line":"#).and_then(|v| v.parse().ok()).unwrap_or(0);
-    let character: usize = extract_json_field(rest, r#""character":"#).and_then(|v| v.parse().ok()).unwrap_or(0);
+fn extract_position(message: &JsonValue, text: &str) -> (usize, usize) {
+    let position = json_path(message, &["params", "position"]);
+    let line = position
+        .and_then(|p| p.get("line"))
+        .and_then(JsonValue::as_usize)
+        .unwrap_or(0);
+    let character = position
+        .and_then(|p| p.get("character"))
+        .and_then(JsonValue::as_usize)
+        .unwrap_or(0);
     let src_line = text.lines().nth(line).unwrap_or("");
     (line, utf16_to_char_index(src_line, character))
 }
@@ -705,6 +1052,9 @@ fn escape_inner(s: &str) -> String {
             '\n' => out.push_str(r#"\n"#),
             '\r' => out.push_str(r#"\r"#),
             '\t' => out.push_str(r#"\t"#),
+            '\x08' => out.push_str(r#"\b"#),
+            '\x0c' => out.push_str(r#"\f"#),
+            c if (c as u32) < 0x20 => out.push_str(&format!(r#"\u{:04x}"#, c as u32)),
             c => out.push(c),
         }
     }
@@ -716,61 +1066,6 @@ fn escape_json_str(s: &str) -> String {
     out.push('"');
     out.push_str(&escape_inner(s));
     out.push('"');
-    out
-}
-
-fn extract_json_field(s: &str, key: &str) -> Option<String> {
-    let idx = s.find(key)? + key.len();
-    let rest = s[idx..].trim_start();
-    let end = rest.find([',', '}', ']'])?;
-    Some(rest[..end].trim().to_string())
-}
-
-fn extract_json_str(s: &str, key: &str) -> Option<String> {
-    let idx = s.find(key)? + key.len();
-    let bytes = s.as_bytes();
-    let mut i = idx;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' {
-            i += 2;
-            continue;
-        }
-        if bytes[i] == b'"' {
-            return Some(s[idx..i].to_string());
-        }
-        i += 1;
-    }
-    None
-}
-
-fn unescape_json_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            out.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('n') => out.push('\n'),
-            Some('r') => out.push('\r'),
-            Some('t') => out.push('\t'),
-            Some('u') => {
-                let hex: String = chars.by_ref().take(4).collect();
-                if let Ok(cp) = u32::from_str_radix(&hex, 16) {
-                    out.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
-                }
-            }
-            Some('"') => out.push('"'),
-            Some('\\') => out.push('\\'),
-            Some('/') => out.push('/'),
-            Some(other) => {
-                out.push('\\');
-                out.push(other);
-            }
-            None => out.push('\\'),
-        }
-    }
     out
 }
 
@@ -793,5 +1088,39 @@ mod tests {
         refresh(uri, "var a = 1\n".to_string(), "t.qw", false, &mut docs, &mut symbols, &mut out);
         refresh(uri, "var = =\n".to_string(), "t.qw", false, &mut docs, &mut symbols, &mut out);
         assert!(!symbols[uri].vars.is_empty());
+    }
+
+    #[test]
+    fn test_json_parser_handles_nested_fields_whitespace_and_unicode() {
+        let value = parse_json(
+            r#"{ "params": { "contentChanges": [ { "text": "line\n\uD83D\uDE00" } ] } }"#,
+        )
+        .unwrap();
+        let text = json_path(&value, &["params", "contentChanges", "0", "text"])
+            .and_then(JsonValue::as_str);
+        assert_eq!(text, Some("line\n😀"));
+        let init = parse_json(r#"{"params":{"initializationOptions":{"strict":true}}}"#).unwrap();
+        assert_eq!(
+            json_path(&init, &["params", "initializationOptions", "strict"])
+                .and_then(JsonValue::as_bool),
+            Some(true)
+        );
+        assert!(parse_json(r#"{"x":01}"#).is_err());
+        assert!(parse_json("{\u{000b}\"x\":1}").is_err());
+        assert_eq!(
+            escape_json_str("a\u{0001}\u{0008}\u{000c}"),
+            r#""a\u0001\b\f""#
+        );
+    }
+
+    #[test]
+    fn test_builtin_signature_help_documentation_is_valid_json() {
+        let response = signature_help("http_get(", 0, 9, &SymbolTable::default())
+            .expect("builtin signature help should be available");
+        assert!(
+            parse_json(&response).is_ok(),
+            "signature help returned invalid JSON: {}",
+            response
+        );
     }
 }

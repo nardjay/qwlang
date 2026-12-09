@@ -219,6 +219,18 @@ pub fn qw_random_float() -> f64 {
     (qw_random_u64() % 1_000_000) as f64 / 1_000_000.0
 }
 
+/// Index just past the terminating zero-length chunk (`0\r\n\r\n`), if it has
+/// arrived yet. Used to know when a chunked request body is complete.
+fn qw_chunked_end(raw: &[u8], from: usize) -> Option<usize> {
+    if from >= raw.len() {
+        return None;
+    }
+    raw[from..]
+        .windows(5)
+        .position(|w| w == b"0\r\n\r\n")
+        .map(|p| from + p + 5)
+}
+
 fn qw_dechunk(mut rest: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     while let Some(end) = rest.windows(2).position(|w| w == b"\r\n") {
@@ -335,24 +347,45 @@ fn qw_http_serve_loop<F: Fn(String, String, String) -> String>(port: i64, handle
         let head_end = header_end.unwrap_or(raw.len());
         let req_head = String::from_utf8_lossy(&raw[..head_end]).to_string();
         let mut content_len: usize = 0;
+        let mut chunked = false;
         for line in req_head.lines() {
             if let Some((k, v)) = line.split_once(':') {
-                if k.trim().eq_ignore_ascii_case("content-length") {
+                let name = k.trim().to_ascii_lowercase();
+                if name == "content-length" {
                     content_len = v.trim().parse().unwrap_or(0);
+                } else if name == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked") {
+                    chunked = true;
                 }
-            }
-        }
-        while raw.len() < head_end + content_len && raw.len() < 1_048_576 {
-            match s.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => raw.extend_from_slice(&buf[..n]),
             }
         }
         let mut first_line = req_head.lines().next().unwrap_or("GET / HTTP/1.1").split_whitespace();
         let method = first_line.next().unwrap_or("GET").to_string();
         let path = first_line.next().unwrap_or("/").to_string();
-        let content = raw[head_end.min(raw.len())..(head_end + content_len).min(raw.len())].to_vec();
-        let req_body = String::from_utf8_lossy(&content).to_string();
+        let req_body = if chunked {
+            // Chunked requests have no Content-Length: keep reading until the
+            // zero-length terminating chunk arrives, then decode the framing.
+            let mut stop = qw_chunked_end(&raw, head_end);
+            while stop.is_none() && raw.len() < 1_048_576 {
+                match s.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        raw.extend_from_slice(&buf[..n]);
+                        stop = qw_chunked_end(&raw, head_end);
+                    }
+                }
+            }
+            let stop = stop.unwrap_or(raw.len()).max(head_end);
+            String::from_utf8_lossy(&qw_dechunk(&raw[head_end..stop])).to_string()
+        } else {
+            while raw.len() < head_end + content_len && raw.len() < 1_048_576 {
+                match s.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => raw.extend_from_slice(&buf[..n]),
+                }
+            }
+            let content = raw[head_end.min(raw.len())..(head_end + content_len).min(raw.len())].to_vec();
+            String::from_utf8_lossy(&content).to_string()
+        };
         let body = handler(method, path, req_body);
         let resp = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -795,6 +828,33 @@ impl Neg for QwValue {
 pub const QW_KERNEL_HELPERS_RS: &str = r#"
 use core::fmt::{self, Write};
 
+// Limine boot protocol requests. The bootloader scans these sections for its
+// magic tags; without them the kernel is an ELF it will refuse to load.
+// Generated code may add more requests in later OS stages.
+#[used]
+#[link_section = ".limine_requests_start"]
+static LIMINE_REQUESTS_START: [u64; 4] = [
+    0xf6b8f4b39de7d1ae,
+    0xfab91a6940fcb9cf,
+    0x785c6ed015d3e316,
+    0x181e920a7852b9d9,
+];
+
+#[used]
+#[link_section = ".limine_requests"]
+static LIMINE_BASE_REVISION: [u64; 3] = [
+    0xf9562b2d5c95a6c8,
+    0x6a7b384944536bdc,
+    3,
+];
+
+#[used]
+#[link_section = ".limine_requests_end"]
+static LIMINE_REQUESTS_END: [u64; 2] = [
+    0xadc0e0531bb10d03,
+    0x9572709f31764c62,
+];
+
 /// Formats into a fixed stack buffer (no heap, no allocator required).
 struct StackBuf<'a> {
     buf: &'a mut [u8],
@@ -830,7 +890,11 @@ fn qw_panic(info: &core::panic::PanicInfo) -> ! {
     let mut uart = Uart::new();
     uart.init();
     let _ = write!(uart, "KERNEL PANIC: {}\r\n", info);
-    loop {}
+    loop {
+        unsafe {
+            core::arch::asm!("cli", "hlt", options(nomem, nostack));
+        }
+    }
 }
 
 /// Minimal x86_64 serial port (COM1, 0x3F8) driver.
@@ -877,6 +941,16 @@ impl Write for Uart {
             self.write_byte(b);
         }
         Ok(())
+    }
+}
+
+/// Parks the CPU after `_start` returns: `hlt` waits for an event instead of
+/// burning a core in a spin loop that no scheduler can take back.
+pub fn qw_kernel_idle() -> ! {
+    loop {
+        unsafe {
+            core::arch::asm!("hlt", options(nomem, nostack));
+        }
     }
 }
 
@@ -933,5 +1007,43 @@ pub fn qw_parse_i64(s: &str) -> i64 {
     s.trim()
         .parse::<i64>()
         .unwrap_or_else(|_| panic!("QW Runtime Error: Cannot convert '{}' to an integer", s))
+}
+"#;
+
+pub const QW_GUI_RUNTIME_RS: &str = r#"
+use macroquad::prelude::*;
+
+pub async fn qw_gui_window<F: FnMut()>(width: i64, height: i64, mut draw: F) {
+    if width <= 0 || height <= 0 {
+        panic!("QW GUI Error: window width and height must be positive");
+    }
+    request_new_screen_size(width as f32, height as f32);
+    loop {
+        clear_background(WHITE);
+        draw();
+        next_frame().await;
+    }
+}
+
+pub fn qw_gui_text(text: &str, x: i64, y: i64, size: i64) {
+    draw_text(text, x as f32, y as f32, size.max(1) as f32, BLACK);
+}
+
+pub fn qw_gui_button(label: &str, x: i64, y: i64, width: i64, height: i64) -> bool {
+    let (mouse_x, mouse_y) = mouse_position();
+    let (x, y, width, height) = (x as f32, y as f32, width as f32, height as f32);
+    let hovered = mouse_x >= x
+        && mouse_x <= x + width
+        && mouse_y >= y
+        && mouse_y <= y + height;
+    draw_rectangle(
+        x,
+        y,
+        width,
+        height,
+        if hovered { LIGHTGRAY } else { GRAY },
+    );
+    draw_text(label, x + 12.0, y + height / 2.0 + 7.0, 20.0, BLACK);
+    hovered && is_mouse_button_pressed(MouseButton::Left)
 }
 "#;

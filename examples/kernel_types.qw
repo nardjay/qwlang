@@ -1,0 +1,27 @@
+# Freestanding kernel example: structs, enums, payloads, and match.
+enum BootState
+    Ready
+    Failed(int)
+end
+
+struct BootInfo
+    code: int
+    enabled: bool
+end
+
+fn boot_code(info: BootInfo) -> int
+    if info.enabled
+        return info.code
+    end
+    return -1
+end
+
+var info = BootInfo { code: 7, enabled: true }
+var state = BootState.Failed(boot_code(info))
+
+match state
+case BootState.Ready
+    say "boot ready"
+case BootState.Failed(code)
+    say "boot failed: {code}"
+end

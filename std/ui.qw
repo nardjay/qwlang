@@ -1,0 +1,16 @@
+# std.ui - minimal native window widgets (Macroquad-backed builtins).
+# Import it as `import std.ui`, then call `ui.text`, `ui.heading`, `ui.button`.
+# `ui.window(title, width, height, draw_fn)` is not defined here: it is a builtin
+# resolved by the compiler (src/semantic.rs), callable only at top level with a
+# string-literal title.
+fn text(value: str, x: int, y: int, size: int)
+    gui_text(value, x, y, size)
+end
+
+fn heading(value: str)
+    gui_text(value, 40, 56, 32)
+end
+
+fn button(label: str, x: int, y: int, width: int, height: int) -> bool
+    return gui_button(label, x, y, width, height)
+end

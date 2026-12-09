@@ -1,6 +1,10 @@
 use std::env;
 use std::fs;
-use std::process::Command;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
 
 use qw::error::ErrorCategory;
 use qw::fmt::format_qw;
@@ -48,6 +52,27 @@ fn test_lexer_numbers_strings_comments_and_spans() {
     assert!(tokens.iter().any(|t| t.kind == TokenKind::Float(3.14)));
     assert!(tokens.iter().any(|t| t.kind == TokenKind::Str("hi".to_string())));
     assert!(tokens.iter().any(|t| t.kind == TokenKind::Str("ok".to_string())));
+}
+
+#[test]
+fn test_interpolation_scanner_handles_nested_and_escaped_quotes() {
+    let immediate = r#"say "value {"q"}""#;
+    let tokens = Lexer::new(immediate, "interp.qw").tokenize().unwrap();
+    assert!(tokens.iter().any(|t| {
+        t.kind == TokenKind::Str(r#"value {"q"}"#.to_string())
+    }));
+
+    let escaped = r#"say "value {"a\"b"}""#;
+    let tokens = Lexer::new(escaped, "interp.qw").tokenize().unwrap();
+    assert!(tokens.iter().any(|t| {
+        t.kind == TokenKind::Str(r#"value {"a\"b"}"#.to_string())
+    }));
+
+    assert_eq!(run_e2e(immediate, "interp_immediate_quote").trim(), "value q");
+    assert_eq!(
+        run_e2e(escaped, "interp_escaped_quote").trim(),
+        "value a\"b"
+    );
 }
 
 #[test]
@@ -260,6 +285,35 @@ say resp
 }
 
 #[test]
+fn test_native_ui_codegen_and_documented_example() {
+    let gui_source = include_str!("../examples/gui_counter/main.qw");
+    let gui_rust = compile_to_rust(gui_source, "gui_counter/main.qw", true)
+        .expect("the QW calculator should pass strict QW compilation");
+    for expected in [
+        "#[macroquad::main(\"QW Calculator\")]",
+        "use macroquad::prelude::*;",
+        "qw_gui_window(420, 540, move ||",
+        "qw_gui_text(",
+        "qw_gui_button(",
+    ] {
+        assert!(
+            gui_rust.contains(expected),
+            "generated GUI Rust should contain `{expected}`"
+        );
+    }
+
+    let invalid_title = r#"
+import std.ui
+var title = "not a literal"
+ui.window(title, 640, 480, fn()
+end)
+"#;
+    let err = compile_to_rust(invalid_title, "gui_title.qw", true)
+        .expect_err("native window title must be a string literal");
+    assert!(err.message.contains("string literal"));
+}
+
+#[test]
 fn test_function_type_annotations_and_closure_returning_closure() {
     let src = r#"
 fn make_adder(base: int) -> fn(int) -> int
@@ -306,6 +360,11 @@ say apply_twice()
 #[test]
 fn test_os_freestanding_codegen() {
     let src = r#"
+enum KernelState
+    Ready
+    Failed(int)
+end
+
 fn kernel_main() -> int
     say "QW kernel booted"
     var count = 0
@@ -318,19 +377,27 @@ end
 
 var status = kernel_main()
 say "status {status}"
+var state = KernelState.Failed(3)
+say state
 "#;
     let rust = compile_to_rust_os(src, "kernel.qw", true)
         .expect("--os codegen must succeed in strict mode");
 
-    // Freestanding markers.
+    // Freestanding and Limine boot protocol markers.
     for expected in [
         "#![no_std]",
         "#![no_main]",
         "#[panic_handler]",
         "fn _start() -> !",
+        ".limine_requests_start",
+        ".limine_requests_end",
+        "0xf9562b2d5c95a6c8",
         "struct Uart",
+        "core::arch::asm!",
         "fn qw_kernel_print",
         "fn qw_kernel_fmt",
+        "impl core::fmt::Display for qw_e_KernelState",
+        "\"cli\", \"hlt\"",
     ] {
         assert!(
             rust.contains(expected),
@@ -344,6 +411,10 @@ say "status {status}"
         !rust.contains("println!"),
         "--os output must not use std println!, got:\n{}",
         rust
+    );
+    assert!(
+        !rust.contains("impl std::fmt::Display"),
+        "--os output must not implement Display through std"
     );
 
     // The emitted code must compile as a freestanding staticlib.
@@ -373,6 +444,40 @@ say "status {status}"
 }
 
 #[test]
+fn test_os_rejects_features_without_a_kernel_runtime() {
+    for (src, feature) in [
+        ("var text = \"kernel\"\nsay text\n", "Type 'str'"),
+        (
+            "try\n    say \"work\"\ncatch\n    say \"failed\"\nend\n",
+            "`try/catch`",
+        ),
+        ("var now = time_now_ms()\n", "Built-in function `time_now_ms`"),
+    ] {
+        let err = compile_to_rust_os(src, "unsupported_os.qw", false)
+            .expect_err("unsupported OS features should fail before Rust codegen");
+        assert_eq!(err.category, ErrorCategory::Semantic);
+        assert!(
+            err.message.contains(feature),
+            "expected diagnostic for {}, got: {}",
+            feature,
+            err.message
+        );
+    }
+}
+
+#[test]
+fn test_os_examples_pass_os_validation() {
+    for (file, src) in [
+        ("kernel.qw", include_str!("../examples/kernel.qw")),
+        ("kernel_math.qw", include_str!("../examples/kernel_math.qw")),
+        ("kernel_types.qw", include_str!("../examples/kernel_types.qw")),
+    ] {
+        compile_to_rust_os(src, file, true)
+            .unwrap_or_else(|err| panic!("{} should compile in OS mode: {}", file, err));
+    }
+}
+
+#[test]
 fn test_lsp_hover_completion_and_diagnostics() {
     use std::io::Write as _;
     use std::process::{Command as ProcCommand, Stdio};
@@ -387,11 +492,30 @@ fn test_lsp_hover_completion_and_diagnostics() {
         format!("Content-Length: {}\r\n\r\n{}", body.as_bytes().len(), body)
     }
 
+    // The document text goes inside a JSON string, so newlines and quotes must
+    // be escaped; the server parses requests as JSON and rejects raw control
+    // characters the same way a real client's payload would.
+    fn json_text(s: &str) -> String {
+        s.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r")
+            .replace('\t', "\\t")
+    }
+
     let stream = format!(
         "{}{}{}{}{}{}{}{}",
         frame(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{},"initializationOptions":{"strict":false}}}"#),
-        frame(&format!(r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"qw","version":1,"text":"{}"}}}}}}"#, good_uri, good)),
-        frame(&format!(r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"qw","version":1,"text":"{}"}}}}}}"#, bad_uri, bad)),
+        frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"qw","version":1,"text":"{}"}}}}}}"#,
+            good_uri,
+            json_text(good)
+        )),
+        frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"qw","version":1,"text":"{}"}}}}}}"#,
+            bad_uri,
+            json_text(bad)
+        )),
         // hover over `box` (line 4, character 5)
         frame(&format!(r#"{{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{{"textDocument":{{"uri":"{}"}},"position":{{"line":4,"character":5}}}}}}"#, good_uri)),
         // hover over `area` (line 1, character 4)
@@ -719,6 +843,103 @@ fn test_imported_struct_and_enum_types_work() {
 }
 
 #[test]
+fn test_imported_constants_are_namespaced() {
+    let dir = env::temp_dir().join("qw_test_imported_constants");
+    let _ = fs::create_dir_all(&dir);
+    fs::write(
+        dir.join("config.qw"),
+        "const BASE: int = 7\nconst LIMIT: int = BASE + 1\n",
+    )
+    .unwrap();
+    let main = dir.join("main.qw");
+    let src = "import config\nsay config.LIMIT\n";
+    fs::write(&main, src).unwrap();
+
+    assert!(check_source(src, main.to_str().unwrap(), true).is_ok());
+    let rust = compile_to_rust(src, main.to_str().unwrap(), true).unwrap();
+    assert!(
+        rust.contains("let qw_v_config__BASE: i64 = 7;"),
+        "{}",
+        rust
+    );
+    // Codegen parenthesises sub-expressions by precedence, so compare the
+    // statement with the cosmetic parentheses removed.
+    let flat = rust.replace('(', "").replace(')', "");
+    assert!(
+        flat.contains("let qw_v_config__LIMIT: i64 = qw_v_config__BASE + 1;"),
+        "{}",
+        rust
+    );
+    assert!(rust.contains("qw_v_config__LIMIT"), "{}", rust);
+
+    let rs_path = dir.join("generated.rs");
+    let bin_path = dir.join(if cfg!(windows) { "generated.exe" } else { "generated" });
+    fs::write(&rs_path, rust).unwrap();
+    let compile = Command::new("rustc")
+        .arg(&rs_path)
+        .arg("-o")
+        .arg(&bin_path)
+        .output()
+        .expect("rustc must be installed");
+    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    let output = Command::new(&bin_path).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "8");
+}
+
+#[test]
+fn test_consts_reference_module_globals() {
+    let dir = env::temp_dir().join("qw_test_const_global_refs");
+    let _ = fs::create_dir_all(&dir);
+    // A module constant initializes from another module binding, and a closure
+    // parameter shadows the module global `scale` without stealing its name.
+    fs::write(
+        dir.join("model.qw"),
+        "var scale = 3\nconst SCALED: int = scale * 2\nconst DOUBLE = fn(scale: int) -> int\n    return scale + 1\nend\n",
+    )
+    .unwrap();
+    let main = dir.join("main.qw");
+    let src = "import model\nsay model.SCALED\nsay model.DOUBLE(10)\nsay model.scale\n";
+    fs::write(&main, src).unwrap();
+    let rust = compile_to_rust(src, main.to_str().unwrap(), true)
+        .unwrap_or_else(|e| panic!("module global refs should compile: {}", e));
+    let flat = rust.replace('(', "").replace(')', "");
+    assert!(
+        flat.contains("let qw_v_model__SCALED: i64 = qw_v_model__scale * 2;"),
+        "{}",
+        rust
+    );
+    // The closure's own parameter must stay `qw_v_scale`, not the namespaced global.
+    assert!(rust.contains("qw_v_scale + 1"), "{}", rust);
+
+    let rs_path = dir.join("gen.rs");
+    let bin_path = dir.join(if cfg!(windows) { "gen.exe" } else { "gen" });
+    fs::write(&rs_path, &rust).unwrap();
+    let compile = Command::new("rustc")
+        .arg(&rs_path)
+        .arg("-o")
+        .arg(&bin_path)
+        .output()
+        .expect("rustc must be installed");
+    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    let out = Command::new(&bin_path).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "6\n11\n3");
+}
+
+#[test]
+fn test_const_type_annotation_is_checked() {
+    let err = qw::check_source("const X: str = 1\nsay X\n", "t.qw", true)
+        .expect_err("a mismatched const annotation must be rejected in strict mode");
+    assert!(
+        err.to_string().contains("Strict type mismatch for constant 'X'"),
+        "{}",
+        err
+    );
+    // An int constant annotated float is widened, like `var`.
+    assert!(qw::check_source("const F: float = 2\nsay F * 2.5\n", "t.qw", true).is_ok());
+}
+
+#[test]
 fn test_import_clash_and_cycle_warnings() {
     use qw::modules::resolve_imports_warn;
     use qw::parser::Parser;
@@ -810,6 +1031,10 @@ fn test_lsp_utf16_columns_and_string_request_ids() {
     assert_eq!(request_id(r#"{"id":"q\"1,","method":"x"}"#), r#""q\"1,""#);
     assert_eq!(request_id(r#"{"id":42,"method":"x"}"#), "42");
     assert_eq!(request_id(r#"{"id":null}"#), "null");
+    assert_eq!(
+        request_id(r#"{ "method" : "x", "id" : "a,b" }"#),
+        r#""a,b""#
+    );
 }
 
 #[test]
@@ -864,9 +1089,75 @@ fn test_untyped_closure_param_is_a_semantic_error() {
 
 #[test]
 fn test_http_serve_body_passes_request_body_to_handler() {
-    // Previously http_serve_body did not exist, and http_serve only passed (method, path).
-    let src = "http_serve_body(8080, fn(m: str, p: str, b: str) -> str\n    return b\nend)\n";
-    assert!(check_source(src, "t.qw", false).is_ok());
-    let rust = compile_to_rust(src, "t.qw", false).unwrap();
+    let port_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = port_listener.local_addr().unwrap().port();
+    drop(port_listener);
+
+    let src = format!(
+        "http_serve_body({}, fn(m: str, p: str, b: str) -> str\n    return b\nend)\n",
+        port
+    );
+    assert!(check_source(&src, "t.qw", false).is_ok());
+    let rust = compile_to_rust(&src, "t.qw", false).unwrap();
     assert!(rust.contains("qw_http_serve_body("), "{}", rust);
+
+    let tmp_dir = env::temp_dir().join(format!("qw_test_http_serve_body_{}", port));
+    let _ = fs::create_dir_all(&tmp_dir);
+    let rs_path = tmp_dir.join("main.rs");
+    let bin_path = tmp_dir.join(if cfg!(windows) { "main.exe" } else { "main_bin" });
+    fs::write(&rs_path, rust).expect("write HTTP server source");
+    let compile = Command::new("rustc")
+        .arg(&rs_path)
+        .arg("-o")
+        .arg(&bin_path)
+        .output()
+        .expect("rustc must be installed");
+    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+
+    let mut server = Command::new(&bin_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start HTTP server");
+
+    let mut stream = None;
+    for _ in 0..50 {
+        if let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) {
+            s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            if s.write_all(b"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 11\r\n\r\nhello world").is_ok() {
+                stream = Some(s);
+                break;
+            }
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    if let Some(mut s) = stream {
+        let mut response = Vec::new();
+        let _ = s.read_to_end(&mut response);
+        let response_text = String::from_utf8_lossy(&response);
+        assert!(
+            response_text.ends_with("hello world"),
+            "server did not receive Content-Length body: {}",
+            response_text
+        );
+
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        s.write_all(b"POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n").unwrap();
+        let mut response = Vec::new();
+        let _ = s.read_to_end(&mut response);
+        let response_text = String::from_utf8_lossy(&response);
+        assert!(
+            response_text.ends_with("hello world"),
+            "server did not decode chunked body: {}",
+            response_text
+        );
+    } else {
+        server.kill().ok();
+        panic!("HTTP server did not accept connections");
+    }
+
+    server.kill().ok();
+    let _ = server.wait();
 }

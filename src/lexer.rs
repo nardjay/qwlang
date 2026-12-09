@@ -373,16 +373,21 @@ impl Lexer {
         let mut j = self.pos + 1;
         let mut depth = 1usize;
         let mut nested: Option<char> = None;
+        let mut escaped = false;
         while j < self.chars.len() {
             let c = self.chars[j];
             if c == '\n' {
                 return None;
             }
             if let Some(q) = nested {
-                if c == q {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == q {
                     nested = None;
                 }
-            } else if (c == '"' || c == '\'') && self.chars[j - 1] != '{' {
+            } else if c == '"' || c == '\'' || c == '`' {
                 nested = Some(c);
             } else if c == '{' {
                 depth += 1;

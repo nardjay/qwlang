@@ -352,15 +352,19 @@ impl Parser {
         let span = self.current_span();
         self.advance();
         let name = self.expect_ident("Expected constant name after 'const'")?;
+        // `const MAX: int = 100` is allowed; the annotation is kept in `ty` and
+        // checked by the semantic pass (`const` without one keeps Unknown and
+        // is filled in with the inferred type).
+        let ty = if matches!(self.peek_kind(), TokenKind::Colon) {
+            self.advance();
+            self.parse_type_name()?
+        } else {
+            QwType::Unknown
+        };
         self.expect(&TokenKind::Equal, "Expected '=' after constant name")?;
         let value = self.parse_expr()?;
         self.expect_end_of_statement()?;
-        Ok(Stmt::ConstDecl {
-            name,
-            ty: QwType::Unknown,
-            value,
-            span,
-        })
+        Ok(Stmt::ConstDecl { name, ty, value, span })
     }
 
     fn parse_var_decl(&mut self) -> Result<Stmt, QwError> {
