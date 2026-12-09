@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Shared Cargo dependency cache for `qw.toml` projects**: dependencies (Macroquad and friends)
+  now compile into one machine-wide target directory instead of one per project, so the second GUI
+  project builds in ~15 s rather than re-running the ~80 s dependency build. `QW_CARGO_TARGET_DIR`
+  overrides the location; `QW_CARGO_TARGET_DIR=local` restores the old per-project directory.
+- **Typed constants**: `const MAX: int = 100`. The annotation is enforced in strict mode (`Strict type mismatch for constant 'X'`) and an `int` value widens for `float`, like `var`.
+- **`std.ui`** is embedded in the compiler, so `import std.ui` works from any directory (it previously resolved only inside this checkout). The wrapper only defines `text`, `heading`, and `button`; `ui.window` is a compiler-resolved builtin (top level only, string-literal title) — documented in a header comment in `std/ui.qw`.
+- **Kernel: Limine boot protocol requests** (`.limine_requests_start`, base revision, `.limine_requests_end`) are emitted into `--os` output, so `qw build --os` links an image a bootloader can actually read. Verified: the built `kernel.elf` puts a 72-byte `.limine_requests` at the 1 MiB load address.
+- **Kernel: `hlt` idle loop** (`qw_kernel_idle`) and a `cli`/`hlt` panic loop instead of spinning cores.
+
+### Fixed
+- **Imported module globals (M5)**: a module-level `const` is now namespaced like a `var`, and a module's own bare references to its `var`/`const` globals (`const LIMIT = BASE + 1`) are rewritten to the namespaced name. Names shadowed by a parameter or local binding are left alone.
+- `const` holding a closure no longer emits an illegal `impl Fn` type annotation; inference carries it, as with `var`.
+- **`http_serve`/`http_serve_body` (M4)**: request bodies sent with `Transfer-Encoding: chunked` are now decoded (previously the handler saw an empty body; only `Content-Length` worked).
+- Interpolation scanning handles immediate, escaped, and backtick-delimited nested strings.
+- Kernel enums print through `core::fmt::Display` built from the variant names instead of `std::fmt::Display` + `format!`, which cannot exist in `no_std`.
+- LSP messages are parsed as JSON values instead of locating protocol fields with substring searches; malformed JSON gets a parse error response.
+
+### Testing
+- `cargo test --test compiler_tests`: 38 passed, 0 failed (was 31/5). New: `test_consts_reference_module_globals`, `test_const_type_annotation_is_checked`.
+- `test_lsp_hover_completion_and_diagnostics` sent its document text with raw newlines inside a JSON string, which is invalid JSON, so the server correctly answered `-32700` and the test could not observe diagnostics. The fixture now escapes the text.
+
 ## v4.3.0
 
 ### Added

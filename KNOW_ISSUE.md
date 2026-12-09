@@ -1,122 +1,40 @@
 # Known Issues
 
-Status as of QW v4.0.0 (unreleased changes included). Each item lists the symptom, a workaround
-where one exists, and where the fix would go.
+Status as of QW v4.3.0 plus the unreleased changes in `CHANGELOG.md`. This file
+tracks unresolved limitations and fixes whose regression tests have not yet been
+run successfully. Fully verified fixes are removed from this list.
 
-## Bug severity index
+| ID | Severity | Issue | Status |
+| --- | --- | --- | --- |
+| D7 | Moderate | JSON-RPC fields must be parsed structurally, not by substring search | Structured parser test passes; full protocol/response validation pending |
+| N2 | Minor | Closures require explicit function types (`fn(T) -> R`) | Documented language limitation |
+| N3 | Minor | Module export and bare-call behavior is not fully controlled | `private fn` is supported; public functions remain callable without a module prefix |
+| N4 | Minor | HTTPS requests require `curl` on `PATH` | Documented runtime dependency |
+| N5 | Minor | LSP navigation features are missing | No go-to-definition, find-references, or rename support |
+| N6 | Minor | Empty lists in strict mode need a type annotation | Documented language limitation |
 
-Severity: **Critical** = data loss or security; **Major** = ordinary code fails to build or run, or a feature
-is unusable; **Moderate** = wrong result or editor misbehaviour with a workaround; **Minor** = documented
-limitation, cosmetic, or design choice.
+## Pending validation
 
-Every fixed bug gets a regression test in `tests/compiler_tests.rs` before it is marked fixed.
+- **D7**: the structured JSON parser test passes, and `scripts/test-lsp-client.js`
+  (9 checks) exercises a real client. Protocol-level edge cases (batched requests,
+  unknown notification methods) are still unvalidated.
+- **M4** (`http_serve_body`) and **N1** (nested quotes in interpolation) are verified
+  by `test_http_serve_body_passes_request_body_to_handler` and
+  `test_interpolation_scanner_handles_nested_and_escaped_quotes`. M5 (imported
+  `const` namespacing) is verified by `test_imported_constants_are_namespaced` and
+  `test_consts_reference_module_globals`, so all three left the table above.
 
-| ID | Severity | Bug | Status |
-|---|---|---|---|
-| C1 | Critical | `qw new <name>` overwrites an existing `main.qw` / `qw.toml` without warning | Fixed |
-| M1 | Major | Struct and enum types from an imported module cannot be used by the importer (`Undefined struct`) | Fixed |
-| M2 | Major | Float-literal math builtins (`floor(2.7)`) fail to build | Fixed |
-| M3 | Major | Unannotated `list` parameter fails to build | Fixed |
-| M4 | Major | HTTP server handler receives only method and path, not the request body | Open (needs design sign-off) |
-| D1 | Moderate | Signature help counts commas inside nested calls | Fixed |
-| D2 | Moderate | URI decoding handles only `%20` | Fixed |
-| D3 | Moderate | LSP columns count characters, not UTF-16 code units | Fixed |
-| D4 | Moderate | LSP keeps stale symbols after a document becomes valid and empty | Fixed |
-| D5 | Moderate | `qw new` accepts paths outside the current folder and names that break the generated TOML | Fixed (with C1) |
-| D6 | Moderate | Dict type annotation (`dict[str, int]`) parses but values are not checked | Fixed |
-| D7 | Moderate | JSON-RPC fields are read by substring search; string ids containing commas break | Fixed |
-| N1 | Minor | `"{"q"}"`: a quote right after `{` ends the string (item 7) | Documented |
-| N2 | Minor | Closures need explicit `-> fn(T) -> R` types (item 6) | Documented |
-| N3 | Minor | No export control; module functions are public (item 19) | Partly fixed: `private fn` added; bare calls to public functions still work |
-| N4 | Minor | HTTPS needs `curl` on PATH (item 16) | Documented |
-| N5 | Minor | LSP lacks go-to-definition, rename, and references (item 11) | Open |
-| N6 | Minor | Empty `list` in strict mode needs a type annotation | Documented |
-
-## Dictionaries
-
-### 1. Strict mode with mixed-type dicts
-- `var d = {"a": 1, "b": "x", "c": true}` now passes `qw check --strict`. Reads, writes, `d.key`, and
-  `len(d)` work in strict mode. Values are stored as `QwValue`, so you must handle a value's type yourself.
-
-### 3. Integer dict keys
-- `d[5] = "five"` and `d[5]` work. Int keys are stored as decimal text, so `d[5]` and `d["5"]` are the same entry.
-
-### 4. Dict behaviour
-- Verified: string and int keys (literal and variable), `d.score` dot access, `d["x"] = v`, `d.newkey = v`,
-  `d.score += 5`, `len(d)`, and `"{d["a"]}"` interpolation.
-
-## Syntax
-
-### 5. `elsif`
-- `elsif` is an alias for `else if`. The lexer rewrites it (`src/lexer.rs`), so `if / elsif / else / end` works.
-
-### 6a. Functions cannot read top-level variables
-- Functions only see their own parameters and locals. Reading a top-level `var` inside a function
-  is now a semantic error that says so. Pass the value as a parameter instead.
-
-### 6. Closures need explicit function types
-- Closures need explicit function types. Declare them as `-> fn(T) -> R` (see `cheat.md`).
-  An untyped parameter such as `fn(x)` is a clear error: `Closure parameter 'x' needs a type`.
-
-### 7. Nested string interpolation edge cases
-- Quotes inside `{...}` are handled. A quote directly after `{` still closes the string, so
-  write `"{" + x + "}"` for a literal brace. An unclosed `{` is kept as literal text.
-
-## Modules
-
-### 18. Dotted imports and module variables
-- `import lib.helpers` loads `lib/helpers.qw`; the namespace is the last segment (`helpers.greet(...)`).
-- Top-level variables in an imported file can be read and assigned as `mod.var`.
-- Covered by `test_multi_file_dotted_import_and_module_vars` in `tests/compiler_tests.rs`.
-
-### 19. Export control (partly fixed)
-- **Fixed**: `private fn helper()` in a module hides it from importers. `util.helper()` is an error and a bare `helper()` does not resolve. The module's own code can still call it.
-- **Open**: every other top-level function in an imported file is public, and imported functions are also callable without the module prefix (`double(4)` as well as `mathx.double(4)`). Removing the bare form would break existing code, so it needs a decision.
-
+Note: `test_lsp_hover_completion_and_diagnostics` used to send the document text with
+raw newlines inside a JSON string, which is invalid JSON; the server correctly answered
+`-32700 ParseError` and dropped the `didOpen`. The fixture now escapes the text.
 
 ## OS / freestanding mode (`--os`)
 
-### 8. Only Stage 0 exists
-- `qw build --os` and `qw emit --os` produce a `no_std` staticlib with a COM1 serial driver.
-  Stages 1-3 in `OS_ROADMAP.md` are not implemented: no raw pointers, volatile I/O, allocator,
-  interrupts, VGA, generics, or atomics.
-- **Note**: the test suite compiles the `--os` output as a staticlib, but nothing has been booted
-  in QEMU or on hardware.
-
-### 9. `--os` needs the bare-metal target
-- The `x86_64-unknown-none` Rust target must be installed (`rustup target add x86_64-unknown-none`).
-  Without it the build fails.
-
-## Language server and editor
-
-### 10. Windows pipe testing is unreliable
-- Driving `qw lsp` by hand over pipes from a script was unreliable on Windows.
-- **Workaround**: use the Rust test harness (`cargo test --test compiler_tests`) or
-  `node scripts/test-lsp-client.js` with `QW_EXE` set.
-
-### 11. LSP feature gaps
-- No go-to-definition, find references, rename, formatting, or code actions.
-- Text sync is full-document on every change, which is fine for small files but not large ones.
-- Signature help for user functions shows no doc comments.
-
-### 12. Stale extension folders
-- Old `qw.qw-language-1.0.0` and `1.0.1` folders have been deleted. Only `1.1.0` remains.
-
-### 13. Running `qw.exe` locks the file
-- Replacing `%USERPROFILE%\.cargo\bin\qw.exe` can fail while a `qw` process (often the LSP
-  started by VS Code) is still running. Stop it first (`taskkill /IM qw.exe /F`) or restart VS Code.
-
-## Environment
-
-### 14. Two different `qw` programs on this machine
-- The old QW 0.8.5 `qw.exe` and its PATH entries have been removed. Only
-  `%USERPROFILE%\.cargo\bin\qw.exe` (QW 4.0.0) is on PATH.
-
-### 15. Toolchain is GNU, not MSVC
-- The Rust toolchain is `stable-x86_64-pc-windows-gnu`. MSVC is not installed because the VS
-  Build Tools C++ workload was unavailable. The GNU toolchain ships its own linker, so builds
-  work, but this must be kept in mind when copying build instructions from other projects.
-
-### 16. HTTPS needs `curl`
-- `http_get` and `http_post` use pure-Rust TCP for `http://`. `https://` shells out to `curl`,
-  which must be on PATH.
+Stage 0 emits a `no_std` kernel with a COM1 serial driver, Limine request markers
+and a `hlt` idle loop. `qw build --os` links a loadable ELF: `.limine_requests`
+sits at the 1 MiB load address and the base-revision request is present in the
+image (verified by parsing the section table of a built kernel). Stages 1–3 in
+`OS_ROADMAP.md` are not implemented (raw pointers, volatile I/O as QW builtins,
+allocator, interrupts, VGA, generics, atomics). The kernel ELF has **not** been
+booted in QEMU or on hardware, so Limine acceptance is still unproven. Building
+requires the `x86_64-unknown-none` Rust target.

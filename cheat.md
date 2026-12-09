@@ -21,6 +21,8 @@ var is_ok = true
 ```
 
 - `var` creates a variable. Change it later with `age = 13`.
+- `const` creates a value that cannot be reassigned: `const MAX = 100`. You may write the type:
+  `const MAX: int = 100` (in `--strict`, a mismatched type is an error).
 - Whole numbers are `int`, decimals are `float`, text is `str`, and `true`/`false` are booleans.
 
 ## 3. Put values inside text

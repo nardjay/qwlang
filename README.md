@@ -18,7 +18,7 @@ end
 say add(2, 3)
 ```
 
-```
+```text
 $ qw run hello.qw
 Name? Ada
 Hello, Ada!
@@ -27,13 +27,14 @@ Hello, Ada!
 
 ## How it works
 
-```
+```text
 .qw source → lexer → parser → semantic analysis → Rust codegen → rustc → native binary
 ```
 
 - The compiler is a single Rust crate with **no external crate dependencies**.
 - `--strict` turns on a static-typing check that rejects any dynamic (`QwValue`) fallback.
-- The language server (`qw lsp`) reuses the same front end, so editor errors match `qw check`.
+- The language server (`qw lsp`) reuses the same front end. The VS Code extension enables strict
+  mode by default; set `qw.strictByDefault` to `false` if you want it to match plain `qw check`.
 
 Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -88,13 +89,28 @@ qw emit examples/simple.qw          # print the generated Rust
 
 For a beginner tutorial, read [`cheat.md`](cheat.md).
 
+### First native GUI
+
+The starter UI is built in QW with `std.ui` and renders in a native window using Macroquad.
+From the repository checkout, run `cargo run -- run examples\gui_counter\main.qw --strict`.
+The native API currently provides a draw callback, text/headings, and clickable buttons with
+explicit pixel coordinates. The calculator example is intentionally built from those basic
+widgets. The example's `qw.toml` declares the Rust rendering dependency; Cargo downloads and
+compiles it on the first run. **Compiled dependencies are cached machine-wide** in the
+shared target directory (`%LOCALAPPDATA%\qw\cargo-target` on Windows, `~/.cache/qw/cargo-target`
+elsewhere), so the first GUI project pays for Macroquad once and every later GUI project starts
+in seconds instead of minutes. Successful `.qw` builds are cached in `.qw_build`
+(content-hashed: an unchanged file does not re-run the compiler at all), and Cargo skips registry
+access unless `qw.toml` changes. Set `QW_CARGO_TARGET_DIR` to relocate the shared cache, or
+`QW_CARGO_TARGET_DIR=local` to go back to a per-project `.qw_build/cargo_app/target`. Development builds omit Rust debug symbols to reduce build time and size.
+
 ## Language at a glance
 
 | Feature | Example |
 | --- | --- |
 | Output | `say "x = {x}"` |
 | Input | `var s = input("prompt ")` (returns text; use `num(s)` for numbers) |
-| Variables / constants | `var n = 1`, `const MAX = 100` |
+| Variables / constants | `var n = 1`, `const MAX = 100`, `const MAX: int = 100` |
 | Conditionals | `if … else if … else … end` (`elsif` also works) |
 | Loops | `while`, `for i in 0..10`, `for i in 0..=10`, `repeat` |
 | Functions | `fn add(a: int, b: int) -> int … end` |
@@ -102,7 +118,7 @@ For a beginner tutorial, read [`cheat.md`](cheat.md).
 | Structs / enums / `match` | supported; see `examples/v4_features.qw` |
 | Dictionaries | `var d = {"a": 1, 5: "x"}`; `d["a"]`, `d.a`, `d[5]`, `d["b"] = 2`, `len(d)` |
 | Concurrency | `spawn` and `join_task` |
-| HTTP | `http_get`, `http_post` (`http://` in pure Rust; `https://` via `curl`) |
+| GUI | `import std.ui`, `ui.window`, `ui.heading`, `ui.text`, and `ui.button` |
 | Modules | `qw install <git_url>` clones a module into `modules/` |
 
 Division: `/` always gives a decimal (`7 / 2` is `3.5`). `//` is floor division (`7 // 2` is `3`,
@@ -126,6 +142,33 @@ Division: `/` always gives a decimal (`7 / 2` is `3.5`). `//` is floor division 
 
 `--strict` rejects dynamic fallbacks. Dictionaries with mixed value types are accepted.
 
+## Bare-metal kernel (experimental)
+
+Install the bare-metal target, then build the sample kernel:
+
+```powershell
+rustup target add x86_64-unknown-none
+qw build examples\kernel.qw --os --strict
+```
+
+For slightly more advanced kernel examples:
+
+```powershell
+qw build examples\kernel_math.qw --os --strict
+qw build examples\kernel_types.qw --os --strict
+```
+
+This produces `.qw_build\kernel.elf`, a freestanding ELF kernel with Limine
+request markers (the linked image carries a `.limine_requests` section at the 1 MiB load
+address) and COM1 serial output. It does **not** create an ISO or disk image; you must
+package the ELF with Limine to boot it, naming the kernel file `qw-kernel` to match
+`templates/kernel/limine.cfg`. Booting it in QEMU or on hardware is not yet verified.
+The current kernel backend supports primitive numeric/boolean logic, functions, control flow,
+and structs/enums made from supported types. String literals can be printed directly with `say`;
+allocated strings, collections, closures, threads, exception handling, and OS/file/network
+builtins are not supported yet and are rejected during QW validation.
+See [`OS_ROADMAP.md`](OS_ROADMAP.md) and [`templates/kernel/README.md`](templates/kernel/README.md).
+
 ## Editor support (VS Code)
 
 The extension is in `editors/vscode/`. A packaged copy is `editors/qw-language-1.1.0.vsix`:
@@ -137,11 +180,11 @@ code --install-extension editors/qw-language-1.1.0.vsix
 Then run **Developer: Reload Window**. You get:
 
 - Syntax highlighting and a `.qw` file icon
-- Live diagnostics (same messages as `qw check`)
+- Live diagnostics from the same checker as `qw check` (strictness follows `qw.strictByDefault`)
 - Hover for types, function signatures, and struct/enum layouts
 - Completion for functions, struct fields after `.`, locals, builtins, and keywords
 - Signature help for functions
-- A status bar item showing strict/relaxed mode and the error count
+- A status bar item showing whether the language server is running
 - Commands: Run, Check, Emit Rust, Build Binary, Restart Language Server, Show Output
 
 Settings: `qw.compilerPath`, `qw.strictByDefault`, `qw.hover`, `qw.completion`.
@@ -162,7 +205,8 @@ Explorer. The LSP has no go-to-definition, rename, or formatting yet.
 ## Testing
 
 ```sh
-cargo test --test compiler_tests          # 18 compiler tests
+cargo test --test compiler_tests
+cargo test --lib lsp::tests
 node scripts/test-lsp-client.js           # LSP tests (set QW_EXE to the qw binary)
 ```
 
