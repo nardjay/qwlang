@@ -20,8 +20,8 @@ const KEYWORDS: [&str; 29] = [
 /// `textDocument/signatureHelp` (innermost open call, active parameter).
 ///
 /// Diagnostics carry the first front-end error only, because the checker itself
-/// stops at the first error. Strict mode is enabled by passing
-/// `initializationOptions: { "strict": true }` from the client.
+/// stops at the first error. Strict mode is on by default, matching the CLI; the
+/// client may opt out with `initializationOptions: { "strict": false }`.
 pub fn run_lsp() {
     let stdin = io::stdin();
     let mut reader = io::BufReader::new(stdin.lock());
@@ -30,7 +30,7 @@ pub fn run_lsp() {
 
     let mut docs: HashMap<String, String> = HashMap::new();
     let mut symbols: HashMap<String, SymbolTable> = HashMap::new();
-    let mut strict = false;
+    let mut strict = true;
 
     loop {
         let Some(msg) = read_message(&mut reader) else {
@@ -63,7 +63,7 @@ pub fn run_lsp() {
                     .and_then(|params| params.get("initializationOptions"))
                     .and_then(|opts| opts.get("strict"))
                     .and_then(JsonValue::as_bool)
-                    .unwrap_or(false);
+                    .unwrap_or(true);
                 let body = format!(
                     r#"{{"jsonrpc":"2.0","id":{},"result":{{"capabilities":{{"textDocumentSync":{{"openClose":true,"change":1,"save":{{"includeText":true}}}},"hoverProvider":true,"completionProvider":{{"triggerCharacters":[".", "("]}},"signatureHelpProvider":{{"triggerCharacters":["(", ","]}},"serverInfo":{{"name":"qw-language-server","version":"{}"}}}}}}}}"#,
                     id,

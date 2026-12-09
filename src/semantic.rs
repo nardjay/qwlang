@@ -559,7 +559,7 @@ impl SemanticAnalyzer {
                     }
                     if let QwType::Dict(Some(_)) = ty {
                         if let ExprKind::Dict(entries) = &value.kind {
-                            for (_, v) in entries {
+                            for (_, _, v) in entries {
                                 if Self::dict_value_error(ty, &v.ty) {
                                     return Err(self.error(
                                         format!("Dict value in constant '{}' does not match declared type '{}'", name, ty),
@@ -588,7 +588,7 @@ impl SemanticAnalyzer {
                     Some(dt) => {
                         if let QwType::Dict(Some(_)) = dt {
                             if let ExprKind::Dict(entries) = &value.kind {
-                                for (_, v) in entries {
+                                for (_, _, v) in entries {
                                     if Self::dict_value_error(dt, &v.ty) {
                                         return Err(self.error(
                                             format!("Dict value in '{}' does not match declared type '{}'", name, dt),
@@ -598,8 +598,15 @@ impl SemanticAnalyzer {
                                 }
                             }
                         }
+                        // `var d: dict[str, int] = {}` must keep the annotation: an
+                        // empty literal carries no value type of its own.
+                        let empty_dict_literal = matches!(
+                            (&*dt, &val_ty, &value.kind),
+                            (QwType::Dict(Some(_)), QwType::Dict(None), ExprKind::Dict(e)) if e.is_empty()
+                        );
                         if self.strict
                             && *dt != val_ty
+                            && !empty_dict_literal
                             && !matches!(val_ty, QwType::Unknown)
                             && !Self::literal_fits_annotation(dt, &val_ty)
                         {
@@ -868,6 +875,10 @@ impl SemanticAnalyzer {
                     QwType::List(inner) => *inner,
                     QwType::Str => QwType::Str,
                     QwType::Range => QwType::Int,
+                    // Iterating a dict yields its keys. Per-dict key types are not
+                    // tracked, so the loop variable is dynamic by design; that is not
+                    // a strict-mode fallback.
+                    QwType::Dict(_) => QwType::Dyn,
                     _ => {
                         self.uses_dyn = true;
                         QwType::Dyn
@@ -1235,7 +1246,7 @@ impl SemanticAnalyzer {
             }
             ExprKind::Dict(entries) => {
                 self.uses_dict = true;
-                for (_, val) in entries {
+                for (_, _, val) in entries {
                     self.analyze_expr(val)?;
                 }
                 QwType::Dict(None)
@@ -1543,7 +1554,14 @@ impl SemanticAnalyzer {
             ExprKind::ModuleCall { .. } => unreachable!(),
         };
 
-        if matches!(ty, QwType::Dyn) && !matches!(expr.kind, ExprKind::Index { .. } | ExprKind::Field { .. }) {
+        // Reading a variable that is already dynamic (a dict value, a dict key from a
+        // `for` loop) is not itself a fallback: the decision was made where the type
+        // was set.
+        if matches!(ty, QwType::Dyn)
+            && !matches!(expr.kind, ExprKind::Ident(_))
+            && !matches!(expr.kind, ExprKind::Index { .. } | ExprKind::Field { .. })
+        {
+
             self.uses_dyn = true;
         }
         expr.ty = ty.clone();

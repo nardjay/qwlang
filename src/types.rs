@@ -20,6 +20,19 @@ pub enum QwType {
 }
 
 impl QwType {
+    /// Rust expression that produces the stored, type-tagged dict key for a key
+    /// expression. Keeps `5` and `"5"` apart at runtime.
+    pub fn tagged_key_code(code: &str, ty: &QwType) -> String {
+        match ty {
+            QwType::Str => format!("qw_key_of(&QwValue::Str({}.to_string()))", code),
+            QwType::Int => format!("qw_key_of(&QwValue::Int({} as i64))", code),
+            QwType::Float => format!("qw_key_of(&QwValue::Float({} as f64))", code),
+            QwType::Bool => format!("qw_key_of(&QwValue::Bool({}))", code),
+            _ => format!("qw_key_of(&QwValue::Str(format!(\"{}\", {})))", "{}", code),
+        }
+    }
+
+
     pub fn rust_type(&self) -> String {
         match self {
             QwType::Int => "i64".to_string(),

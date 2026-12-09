@@ -126,7 +126,7 @@ function check(label, ok, extra) {
     vscode.window.activeTextEditor = { document: doc };
     registered.commands['qw.runActiveFile']();
     const term = registered.terminals[registered.terminals.length - 1];
-    check('run command sends `qw run ... --strict` to a terminal', term && /qw(\.exe)?[" ]+ run "client-test\.qw" --strict/.test(term.sent[0] || ''), term && term.sent[0]);
+    check('run command sends `qw run ...` with no typing flag (strict is the default)', term && /qw(\.exe)?[" ]+ run "client-test\.qw"$/.test(term.sent[0] || ''), term && term.sent[0]);
 
     console.log(failures ? '\n' + failures + ' FAILURE(S)' : '\nall client checks passed');
     registered.commands['qw.restartServer'];

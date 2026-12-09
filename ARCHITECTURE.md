@@ -71,8 +71,15 @@ Function types are written `fn(T1, T2) -> R`. The `fn` keyword arrives as `Token
 
 ## Strict mode
 
-`--strict` turns some relaxed checks into errors. Any dynamic fallback is rejected,
-and so is any dict, because dict types trigger the dynamic fallback (see `KNOW_ISSUE.md`).
+Strict mode is the **default**; `--relaxed` (alias `--no-strict`) turns it off and `--strict` is
+still accepted as a no-op. Strict rejects any dynamic fallback, so an expression that would force
+a `QwValue` is an error. Reading a variable whose type is already `Dyn` is not itself a fallback:
+the error is raised where the dynamic type is created.
+
+Dictionaries are not a fallback. A dict is `HashMap<String, QwValue>` with type-tagged keys
+(`qw_key_of`: `s:`, `i:`, `f:`, `b:`, `n:`, so `d[5]` and `d["5"]` are separate entries), and
+iterating one yields dynamic keys by design, which stays allowed.
+
 `SemanticAnalyzer::literal_fits_annotation` lets `[]` and `{}` literals match a declared container type.
 
 ## Language server (`qw lsp`)
@@ -107,7 +114,7 @@ If an edit doesn't parse, the server keeps the last good symbol table so complet
 
 ## Tests
 
-- `cargo test --test compiler_tests`: 36 tests. Includes compile-and-run, strict-mode checks
+- `cargo test --test compiler_tests`: 46 tests. Includes compile-and-run, strict-mode checks
   (types, containers, call arguments), modules and imports, formatting, and LSP messages
   (diagnostics, hover, signature help).
 - `node scripts/test-lsp-client.js` with `QW_EXE` set: 9 end-to-end checks against the release binary.

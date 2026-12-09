@@ -168,7 +168,7 @@ say d.score
 "#;
     let rust = compile_to_rust(src, "assign.qw", false).expect("compile should succeed");
     assert!(rust.contains("qw_list_set(&mut qw_v_nums"));
-    assert!(rust.contains("qw_v_d.insert(\"score\".to_string()"));
+    assert!(rust.contains("qw_key_of(&QwValue::Str(\"score\".to_string()))"));
 }
 
 #[test]
@@ -745,8 +745,9 @@ fn test_imported_constants_are_namespaced() {
     // Codegen parenthesises sub-expressions by precedence, so compare the
     // statement with the cosmetic parentheses removed.
     let flat = rust.replace('(', "").replace(')', "");
+    // Integer arithmetic is emitted through the checked helpers.
     assert!(
-        flat.contains("let qw_v_config__LIMIT: i64 = qw_v_config__BASE + 1;"),
+        flat.contains("let qw_v_config__LIMIT: i64 = qw_int_addqw_v_config__BASE, 1;"),
         "{}",
         rust
     );
@@ -785,12 +786,12 @@ fn test_consts_reference_module_globals() {
         .unwrap_or_else(|e| panic!("module global refs should compile: {}", e));
     let flat = rust.replace('(', "").replace(')', "");
     assert!(
-        flat.contains("let qw_v_model__SCALED: i64 = qw_v_model__scale * 2;"),
+        flat.contains("let qw_v_model__SCALED: i64 = qw_int_mulqw_v_model__scale, 2;"),
         "{}",
         rust
     );
     // The closure's own parameter must stay `qw_v_scale`, not the namespaced global.
-    assert!(rust.contains("qw_v_scale + 1"), "{}", rust);
+    assert!(rust.contains("qw_int_add(qw_v_scale, 1)"), "{}", rust);
 
     let rs_path = dir.join("gen.rs");
     let bin_path = dir.join(if cfg!(windows) { "gen.exe" } else { "gen" });
@@ -1101,4 +1102,179 @@ fn test_http_serve_body_passes_request_body_to_handler() {
 
     server.kill().ok();
     let _ = server.wait();
+}
+
+/// Compiles and runs a program, returning (stdout, stderr, success).
+fn run_e2e_raw(qw_source: &str, test_name: &str) -> (String, String, bool) {
+    let rust_code = compile_to_rust(qw_source, &format!("{}.qw", test_name), false)
+        .expect("QW compilation to Rust should succeed");
+    let tmp_dir = env::temp_dir().join(format!("qw_raw_{}", test_name));
+    let _ = fs::create_dir_all(&tmp_dir);
+    let rs_path = tmp_dir.join("main.rs");
+    let bin_path = tmp_dir.join(if cfg!(windows) { "main.exe" } else { "main_bin" });
+    fs::write(&rs_path, rust_code).expect("write rs");
+    let compile = Command::new("rustc")
+        .arg(&rs_path)
+        .arg("-o")
+        .arg(&bin_path)
+        .output()
+        .expect("rustc must be installed to run e2e tests");
+    assert!(
+        compile.status.success(),
+        "rustc failed:\n{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    let out = Command::new(&bin_path).output().expect("execute binary");
+    (
+        String::from_utf8_lossy(&out.stdout).to_string(),
+        String::from_utf8_lossy(&out.stderr).to_string(),
+        out.status.success(),
+    )
+}
+
+#[test]
+fn test_dict_int_and_string_keys_stay_distinct() {
+    // `5` and "5" used to be the same key: both were stringified, so the second
+    // write silently overwrote the first.
+    let src = r#"
+var d = {}
+d[5] = "int"
+d["5"] = "str"
+say d[5]
+say d["5"]
+say len(d)
+var lit = {5: "int", "5": "str"}
+say lit[5]
+say lit["5"]
+say len(lit)
+"#;
+    let out = run_e2e(src, "dict_key_typing");
+    assert_eq!(out, "int\nstr\n2\nint\nstr\n2\n");
+}
+
+#[test]
+fn test_dict_iteration_yields_untyped_keys() {
+    let src = r#"
+var d = {"a": 1}
+for k in d
+    say k
+end
+"#;
+    let out = run_e2e(src, "dict_iter_keys");
+    assert_eq!(out, "a\n");
+}
+
+#[test]
+fn test_integer_overflow_is_a_qw_error() {
+    // Used to wrap silently in release and to surface as a rustc failure for
+    // constant-folded expressions.
+    let src = r#"
+try
+    var big = 4611686018427387904
+    var two = 2
+    say big * two
+catch
+    say "overflow"
+end
+"#;
+    let (stdout, stderr, ok) = run_e2e_raw(src, "int_overflow");
+    assert!(ok, "catch should handle the overflow: {}", stderr);
+    assert_eq!(stdout, "overflow\n");
+    assert!(
+        stderr.contains("QW Runtime Error: integer overflow"),
+        "stderr: {}",
+        stderr
+    );
+}
+
+#[test]
+fn test_runtime_error_has_no_rust_panic_banner() {
+    let src = r#"
+var nums = [1, 2]
+say nums[5]
+"#;
+    let (_, stderr, ok) = run_e2e_raw(src, "panic_banner");
+    assert!(!ok, "out-of-bounds read must fail");
+    assert!(
+        stderr.contains("QW Runtime Error: List index 5 out of bounds (len 2)"),
+        "stderr: {}",
+        stderr
+    );
+    assert!(
+        !stderr.contains("panicked at") && !stderr.contains("backtrace"),
+        "Rust panic banner leaked into user output: {}"
+        , stderr
+    );
+}
+
+#[test]
+fn test_divide_by_zero_is_an_error() {
+    let src = r#"
+try
+    say 1 / 0
+catch
+    say "caught"
+end
+"#;
+    let (stdout, stderr, ok) = run_e2e_raw(src, "div_zero");
+    assert_eq!(stdout, "caught\n", "stderr: {}", stderr);
+    assert!(ok);
+    assert!(stderr.contains("Division by zero"), "stderr: {}", stderr);
+}
+
+#[test]
+fn test_strict_is_the_default_and_relaxed_opts_out() {
+    // A dynamic fallback is rejected without a flag, and accepted with `relaxed`.
+    let src = "var x = 1\nx = x + \"a\"\nsay x\n";
+    assert!(compile_to_rust(src, "mix.qw", true).is_err());
+    assert!(compile_to_rust(src, "mix.qw", false).is_ok());
+}
+
+#[test]
+fn test_dict_field_access_round_trips() {
+    // Field-style dict access and bracket access must agree on the same key.
+    let src = r#"
+var d = { score: 10, lives: 3 }
+d.score += 5
+d.newkey = 99
+say "score={d.score} size={len(d)} new={d.newkey}"
+say d["score"]
+"#;
+    let out = run_e2e(src, "dict_field_access");
+    assert_eq!(out, "score=15 size=3 new=99\n15\n");
+}
+
+#[test]
+fn test_float_and_int_keys_share_an_integral_key() {
+    let src = r#"
+var d = {}
+d[1.0] = "float"
+say d[1]
+say len(d)
+"#;
+    let out = run_e2e(src, "dict_float_key");
+    assert_eq!(out, "float\n1\n");
+}
+
+#[test]
+fn test_capitalised_builtin_type_suggests_lowercase() {
+    // `Dict` used to be read as a struct name, so it only failed later with a
+    // confusing annotation mismatch.
+    let err = compile_to_rust("var d: Dict = {}", "cap_dict.qw", true).unwrap_err();
+    let msg = format!("{}", err);
+    assert!(msg.contains("Unknown type"), "{}", msg);
+    assert!(msg.contains("Did you mean"), "{}", msg);
+}
+
+#[test]
+fn test_struct_types_still_parse() {
+    let src = r#"
+struct Point
+    x: int
+end
+
+var p: Point = Point { x: 1 }
+say p.x
+"#;
+    assert_eq!(run_e2e(src, "struct_type_still_works"), "1\n");
 }

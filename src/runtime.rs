@@ -24,6 +24,75 @@ pub fn qw_try<F: FnOnce()>(f: F) -> Result<(), String> {
     })
 }
 
+/// Any uncaught runtime error is printed as a QW message, not a Rust backtrace:
+/// `QW Runtime Error: List index 5 out of bounds (len 2)` and exit code 1.
+pub fn qw_set_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let msg = if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.as_str()
+        } else if let Some(s) = info.payload().downcast_ref::<&str>() {
+            s
+        } else {
+            "an internal error occurred"
+        };
+        eprintln!("{}", msg);
+    }));
+}
+
+/// Integer arithmetic checks. `1 + 2` must not produce garbage: a result that does
+/// not fit in a QW int raises a catchable runtime error instead of wrapping.
+pub fn qw_int_add(a: i64, b: i64) -> i64 {
+    match a.checked_add(b) {
+        Some(v) => v,
+        None => panic!("QW Runtime Error: integer overflow: {} + {}", a, b),
+    }
+}
+
+pub fn qw_int_sub(a: i64, b: i64) -> i64 {
+    match a.checked_sub(b) {
+        Some(v) => v,
+        None => panic!("QW Runtime Error: integer overflow: {} - {}", a, b),
+    }
+}
+
+pub fn qw_int_mul(a: i64, b: i64) -> i64 {
+    match a.checked_mul(b) {
+        Some(v) => v,
+        None => panic!("QW Runtime Error: integer overflow: {} * {}", a, b),
+    }
+}
+
+pub fn qw_int_neg(a: i64) -> i64 {
+    match a.checked_neg() {
+        Some(v) => v,
+        None => panic!("QW Runtime Error: integer overflow: -({})", a),
+    }
+}
+
+pub fn qw_int_rem(a: i64, b: i64) -> i64 {
+    match a.checked_rem(b) {
+        Some(v) => v,
+        None => panic!("QW Runtime Error: integer overflow: {} % {}", a, b),
+    }
+}
+
+/// `/` is always float division and never silently yields inf/NaN: dividing nothing
+/// by zero is an error, not a value.
+pub fn qw_float_div(a: f64, b: f64) -> f64 {
+    if b == 0.0 {
+        panic!("QW Runtime Error: Division by zero");
+    }
+    a / b
+}
+
+pub fn qw_float_rem(a: f64, b: f64) -> f64 {
+    if b == 0.0 {
+        panic!("QW Runtime Error: Modulo by zero");
+    }
+    a % b
+}
+
+
 pub fn qw_list_get<T: Clone>(list: &[T], idx: i64) -> T {
     if idx < 0 || (idx as usize) >= list.len() {
         panic!(
@@ -46,20 +115,25 @@ pub fn qw_list_set<T>(list: &mut [T], idx: i64, val: T) {
     list[idx as usize] = val;
 }
 
-
 pub fn qw_div_i64(a: i64, b: i64) -> i64 {
     if b == 0 {
         panic!("QW Runtime Error: Division by zero");
     }
-    let q = a.wrapping_div(b);
-    if a.wrapping_rem(b) != 0 && ((a < 0) != (b < 0)) { q - 1 } else { q }
+    let q = match a.checked_div(b) {
+        Some(v) => v,
+        None => panic!("QW Runtime Error: integer overflow: {} // {}", a, b),
+    };
+    if a.checked_rem(b).expect("nonzero divisor") != 0 && ((a < 0) != (b < 0)) { q - 1 } else { q }
 }
 
 pub fn qw_rem_i64(a: i64, b: i64) -> i64 {
     if b == 0 {
         panic!("QW Runtime Error: Modulo by zero");
     }
-    a.wrapping_rem(b)
+    match a.checked_rem(b) {
+        Some(v) => v,
+        None => panic!("QW Runtime Error: integer overflow: {} % {}", a, b),
+    }
 }
 
 pub fn qw_input(prompt: Option<&str>) -> String {
@@ -433,6 +507,53 @@ impl From<bool> for QwValue {
     fn from(v: bool) -> Self { QwValue::Bool(v) }
 }
 
+/// Dict keys are stored type-tagged (i:5 vs s:5) so an int key and the string
+/// that looks like it cannot collide. 5 and "5" are different keys, and so are
+/// 1, 1.0, true and "1". Floating-point keys are normalised so 1.0 and 1.00 are
+/// one key.
+pub fn qw_key_of(v: &QwValue) -> String {
+    match v {
+        QwValue::Str(s) => format!("s:{}", s),
+        QwValue::Int(i) => format!("i:{}", i),
+        QwValue::Float(f) => {
+            if f.is_finite() && f.fract() == 0.0 && *f >= -9.0e18 && *f <= 9.0e18 {
+                format!("i:{}", *f as i64)
+            } else {
+                format!("f:{:?}", f)
+            }
+        }
+        QwValue::Bool(b) => format!("b:{}", b),
+        QwValue::Null => "n:".to_string(),
+        other => panic!("QW Runtime Error: cannot use a {} as a dict key", qw_type_name(other)),
+    }
+}
+
+/// Dict iteration yields keys. Stored keys are tagged; the tag is stripped so a
+/// loop sees the key the user wrote (5, not "i:5").
+pub fn qw_key_to_value(k: &str) -> QwValue {
+    match k.split_once(':') {
+        Some(("i", n)) => QwValue::Int(n.parse::<i64>().unwrap_or(0)),
+        Some(("f", n)) => QwValue::Float(n.parse::<f64>().unwrap_or(0.0)),
+        Some(("b", n)) => QwValue::Bool(n == "true"),
+        Some(("n", _)) => QwValue::Null,
+        Some((_, s)) => QwValue::Str(s.to_string()),
+        None => QwValue::Str(k.to_string()),
+    }
+}
+
+/// What kind of value this is, for diagnostics ("int", "list", ...).
+pub fn qw_type_name(v: &QwValue) -> &'static str {
+    match v {
+        QwValue::Int(_) => "int",
+        QwValue::Float(_) => "float",
+        QwValue::Str(_) => "str",
+        QwValue::Bool(_) => "bool",
+        QwValue::Null => "null",
+        QwValue::List(_) => "list",
+        QwValue::Dict(_) => "dict",
+    }
+}
+
 fn qw_json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -480,7 +601,8 @@ impl QwValue {
         match self {
             QwValue::List(items) => items.clone(),
             QwValue::Str(s) => s.chars().map(|c| QwValue::Str(c.to_string())).collect(),
-            QwValue::Dict(d) => d.keys().cloned().map(QwValue::Str).collect(),
+            QwValue::Dict(d) => d.keys().map(|k| qw_key_to_value(k)).collect(),
+            QwValue::Null => Vec::new(),
             _ => panic!("QW Runtime Error: Cannot iterate over non-collection value"),
         }
     }
@@ -500,7 +622,7 @@ impl QwValue {
                 }
                 QwValue::Str(chars[*i as usize].to_string())
             }
-            (QwValue::Dict(d), QwValue::Str(k)) => d.get(k).cloned().unwrap_or(QwValue::Null),
+            (QwValue::Dict(d), k) => d.get(&qw_key_of(k)).cloned().unwrap_or(QwValue::Null),
             _ => panic!("QW Runtime Error: Invalid index operation"),
         }
     }
@@ -513,8 +635,8 @@ impl QwValue {
                 }
                 items[*i as usize] = val;
             }
-            (QwValue::Dict(d), QwValue::Str(k)) => {
-                d.insert(k.clone(), val);
+            (QwValue::Dict(d), k) => {
+                d.insert(qw_key_of(k), val);
             }
             _ => panic!("QW Runtime Error: Invalid indexed assignment"),
         }
@@ -733,7 +855,7 @@ impl Add for QwValue {
     type Output = QwValue;
     fn add(self, rhs: QwValue) -> QwValue {
         match (self, rhs) {
-            (QwValue::Int(a), QwValue::Int(b)) => QwValue::Int(a + b),
+            (QwValue::Int(a), QwValue::Int(b)) => QwValue::Int(qw_int_add(a, b)),
             (QwValue::Float(a), QwValue::Float(b)) => QwValue::Float(a + b),
             (QwValue::Int(a), QwValue::Float(b)) => QwValue::Float(a as f64 + b),
             (QwValue::Float(a), QwValue::Int(b)) => QwValue::Float(a + b as f64),
@@ -748,7 +870,7 @@ impl Sub for QwValue {
     type Output = QwValue;
     fn sub(self, rhs: QwValue) -> QwValue {
         match (self, rhs) {
-            (QwValue::Int(a), QwValue::Int(b)) => QwValue::Int(a - b),
+            (QwValue::Int(a), QwValue::Int(b)) => QwValue::Int(qw_int_sub(a, b)),
             (QwValue::Float(a), QwValue::Float(b)) => QwValue::Float(a - b),
             (QwValue::Int(a), QwValue::Float(b)) => QwValue::Float(a as f64 - b),
             (QwValue::Float(a), QwValue::Int(b)) => QwValue::Float(a - b as f64),
@@ -761,7 +883,7 @@ impl Mul for QwValue {
     type Output = QwValue;
     fn mul(self, rhs: QwValue) -> QwValue {
         match (self, rhs) {
-            (QwValue::Int(a), QwValue::Int(b)) => QwValue::Int(a * b),
+            (QwValue::Int(a), QwValue::Int(b)) => QwValue::Int(qw_int_mul(a, b)),
             (QwValue::Float(a), QwValue::Float(b)) => QwValue::Float(a * b),
             (QwValue::Int(a), QwValue::Float(b)) => QwValue::Float(a as f64 * b),
             (QwValue::Float(a), QwValue::Int(b)) => QwValue::Float(a * b as f64),
@@ -801,7 +923,7 @@ impl Rem for QwValue {
         match (self, rhs) {
             (QwValue::Int(a), QwValue::Int(b)) => {
                 if b == 0 { panic!("QW Runtime Error: Modulo by zero"); }
-                QwValue::Int(a % b)
+                QwValue::Int(qw_int_rem(a, b))
             }
             _ => panic!("QW Runtime Error: '%' requires integer operands"),
         }
@@ -812,7 +934,7 @@ impl Neg for QwValue {
     type Output = QwValue;
     fn neg(self) -> QwValue {
         match self {
-            QwValue::Int(n) => QwValue::Int(-n),
+            QwValue::Int(n) => QwValue::Int(qw_int_neg(n)),
             QwValue::Float(f) => QwValue::Float(-f),
             _ => panic!("QW Runtime Error: Cannot negate non-numeric value"),
         }

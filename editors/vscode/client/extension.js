@@ -265,7 +265,7 @@ function activate(context) {
         const term = vscode.window.createTerminal({ name: 'QW ' + label, cwd: path.dirname(file) });
         term.show();
         const q = String(cfg.compilerPath).includes(' ') ? '"' + cfg.compilerPath + '"' : cfg.compilerPath;
-        term.sendText(q + ' ' + verb + ' "' + path.basename(file) + '"' + (cfg.strict ? ' --strict' : ''), true);
+        term.sendText(q + ' ' + verb + ' "' + path.basename(file) + '"' + (cfg.strict ? '' : ' --relaxed'), true);
     };
 
     const cmds = {

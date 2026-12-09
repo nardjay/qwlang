@@ -1,5 +1,36 @@
 # Changelog
 
+## v4.6.0
+
+### Changed
+- **Strict typing is now the default.** `qw run`, `qw build`, `qw check` and `qw emit` reject any
+  dynamic (`QwValue`) fallback unless `--relaxed` (alias `--no-strict`) is passed. `--strict` is
+  still accepted and does nothing, so existing scripts and editor tasks keep working, and
+  `qw lsp` matches the CLI by defaulting to strict.
+
+### Fixed
+- **Integer overflow wrapped silently.** `4611686018427387904 * 2` produced a negative number.
+  `+`, `-`, `*` and unary `-` on `int` now report `QW Runtime Error: integer overflow: A * B`,
+  including `int` arithmetic on values that came from a `dict` or `json_parse`.
+- **Division by zero returned `inf` / `NaN`.** `/`, `//` and `%` by zero are now
+  `QW Runtime Error: Division by zero` (or `Modulo by zero`).
+- **Dictionary keys collided.** `d[5]` and `d["5"]` were the same entry, so an `int` key silently
+  overwrote a `str` key. Keys are now type-tagged: `s:`, `i:`, `f:`, `b:`, `n:`. An integral
+  float (`1.0`) still shares a slot with `1`.
+- **Reading a dict field returned `null`.** `d.score` looked up the raw key while writes inserted a
+  tagged one, so `d.score` and `d["score"]` disagreed.
+- **Runtime errors leaked Rust panic output.** A QW run-time error printed the Rust panic banner
+  and a backtrace before the message. It is now a single `QW Runtime Error: ...` line, and
+  `try` / `catch` still catches it.
+- **`var d: Dict = {}` gave a baffling error** (`expected 'Dict', got 'dict'`). A capitalised
+  `Dict`/`List`/`String` is not a built-in type name and was silently read as a struct name. It
+  now reports `Unknown type 'Dict'. Did you mean 'dict'?`.
+- **Iterating a dict was rejected in strict mode.** `for k in d` triggered the dynamic-fallback
+  error even though nothing fell back; dict keys are dynamic by design and now stay allowed.
+
+### Added
+- Tests for dict key types, dict iteration, overflow, divide-by-zero and the strict default
+  (`tests/compiler_tests.rs`).
 ## v4.5.0
 
 ### Added

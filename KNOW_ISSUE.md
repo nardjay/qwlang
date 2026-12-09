@@ -1,6 +1,6 @@
 # Known Issues
 
-Status as of QW v4.5.0. This file
+Status as of QW v4.6.0. This file
 tracks unresolved limitations and fixes whose regression tests have not yet been
 run successfully. Fully verified fixes are removed from this list.
 

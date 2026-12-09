@@ -228,7 +228,9 @@ pub enum ExprKind {
     Null,
     Ident(String),
     List(Vec<Expr>),
-    Dict(Vec<(String, Expr)>),
+    /// Literal dict: `(key, key type, value)`. The key keeps its type so that
+    /// `5` and "5" are distinct keys.
+    Dict(Vec<(String, QwType, Expr)>),
     StructInit {
         name: String,
         fields: Vec<(String, Expr)>,

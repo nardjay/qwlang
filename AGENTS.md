@@ -7,7 +7,8 @@ semantic → codegen to Rust), `tests/compiler_tests.rs` holds integration tests
 - Toolchain: `apk add --no-cache rust cargo` (Rust 1.87 on Alpine).
 - Build: `cargo build` — binary at `target/debug/qw`.
 - Tests: `cargo test` (integration tests shell out to `rustc`, so a toolchain is required).
-- Manual checks: `./target/debug/qw check <file.qw> --strict`, `run`, `emit`, `build`, `fmt`.
+- Manual checks: `./target/debug/qw check <file.qw>`, `run`, `emit`, `build`, `fmt`.
+  Strict typing is the default; add `--relaxed` to test the dynamic `QwValue` path.
 - Examples: `examples/full_v2_demo.qw` (stdlib/closure demo), `examples/v4_features.qw`
   (keyword-safe names, typed empty lists, ranges, const, closures).
 
@@ -26,7 +27,13 @@ semantic → codegen to Rust), `tests/compiler_tests.rs` holds integration tests
   twice silently mis-parses `-> fn(int) -> int` return types.
 - `parse_type_name` returns `Result<QwType, QwError>`; do not wrap its result in `Ok(...)` at the
   call site — `?` already yields the `QwType`.
-- Strict mode allows `[]`/`{}` literals against a declared container type via
-  `SemanticAnalyzer::literal_fits_annotation`.
+- Strict mode (the default; `--relaxed`/`--no-strict` opts out) allows `[]`/`{}` literals against
+  a declared container type via `SemanticAnalyzer::literal_fits_annotation`.
+- Dict keys are stored type-tagged (`qw_key_of` in the dynamic runtime: `s:`, `i:`, `f:`, `b:`,
+  `n:`), so every dict insert, read and compound assign must go through it — a raw `"key"` lookup
+  silently returns `null`. Dict iteration yields `QwValue` keys through `QwValue::Dict(..)
+  .into_iter_vec()`.
+- Reading a variable that is already `QwType::Dyn` is not a strict-mode fallback; only the
+  expression that *creates* the dynamic value counts.
 - `fmt.rs` is line-based with a block stack: `enum` bodies push `BlockKind::Enum` so keyword-named
   variants (`match`, `if`, `case`) don't open blocks, and `end)` closes a closure argument.

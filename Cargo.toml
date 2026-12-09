@@ -1,6 +1,6 @@
 [package]
 name = "qw"
-version = "4.5.0"
+version = "4.6.0"
 edition = "2021"
 description = "QW: a small Python-style language that compiles to Rust, with an optional strict static-typing mode"
 

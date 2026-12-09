@@ -97,6 +97,9 @@ impl CodeGenerator {
             self.line("fn main() {");
         }
         self.indent += 1;
+        // Otherwise an uncaught runtime error prints a Rust panic banner and a
+        // backtrace hint around the QW message.
+        self.line("qw_set_panic_hook();");
         for stmt in main_stmts {
             self.emit_stmt(stmt);
         }
@@ -230,14 +233,10 @@ impl CodeGenerator {
             } => {
                 let idx_code = self.emit_expr(index);
                 if matches!(*target_ty, QwType::Dict(_)) && *op == AssignOp::Assign
-                    && matches!(index.ty, QwType::Str | QwType::Int)
+                    && matches!(index.ty, QwType::Str | QwType::Int | QwType::Float | QwType::Bool)
                 {
-                    // Dict keys are strings; integer keys are stored as their decimal text.
-                    let key = if index.ty == QwType::Str {
-                        format!("({})", idx_code)
-                    } else {
-                        format!("({}).to_string()", idx_code)
-                    };
+                    // Keys are type-tagged at runtime, so 5 and "5" stay distinct slots.
+                    let key = QwType::tagged_key_code(&idx_code, &index.ty);
                     let val_dyn = self.emit_expr_as(value, &QwType::Dyn);
                     self.line(&format!("qw_v_{}.insert({}, {});", target, key, val_dyn));
                     return;
@@ -282,7 +281,7 @@ impl CodeGenerator {
                 } else if *op == AssignOp::Assign {
                     let val_code = self.emit_expr_as(value, &QwType::Dyn);
                     self.line(&format!(
-                        "qw_v_{}.insert({:?}.to_string(), {});",
+                        "qw_v_{}.insert(qw_key_of(&QwValue::Str({:?}.to_string())), {});",
                         target, field, val_code
                     ));
                 } else {
@@ -295,7 +294,7 @@ impl CodeGenerator {
                         AssignOp::Assign => unreachable!(),
                     };
                     self.line(&format!(
-                        "{{ let qw_cur = qw_v_{}.get({:?}).cloned().unwrap_or(QwValue::Null); qw_v_{}.insert({:?}.to_string(), qw_cur {} {}); }}",
+                        "{{ let qw_cur = qw_v_{}.get(&qw_key_of(&QwValue::Str({:?}.to_string()))).cloned().unwrap_or(QwValue::Null); qw_v_{}.insert(qw_key_of(&QwValue::Str({:?}.to_string())), qw_cur {} {}); }}",
                         target, field, target, field, bin_sym, val_code
                     ));
                 }
@@ -481,7 +480,16 @@ impl CodeGenerator {
                             var_name, iter_code
                         ));
                     }
+                    QwType::Dict(_) => {
+                        // Keys keep their real QwValue types, so iterate through QwValue.
+                        self.line(&format!(
+                            "for mut qw_v_{} in QwValue::Dict({}).into_iter_vec() {{",
+                            var_name, iter_code
+                        ));
+                    }
                     _ => {
+                        // A bare struct literal must be parenthesised before `.method()`,
+                        // otherwise Rust parses `{...}.into_iter_vec()` as two statements.
                         self.line(&format!(
                             "for mut qw_v_{} in ({}).into_iter_vec() {{",
                             var_name, iter_code
@@ -797,9 +805,11 @@ impl CodeGenerator {
             ExprKind::Dict(entries) => {
                 let mut parts = Vec::with_capacity(entries.len() + 2);
                 parts.push("let mut m = std::collections::HashMap::new();".to_string());
-                for (k, v) in entries {
+                for (k, kty, v) in entries {
                     let val = self.emit_expr_as(v, &QwType::Dyn);
-                    parts.push(format!("m.insert({:?}.to_string(), {});", k, val));
+                    let lit = if *kty == QwType::Int { k.clone() } else { format!("{:?}", k) };
+                    let key = QwType::tagged_key_code(&format!("({})", lit), kty);
+                    parts.push(format!("m.insert({}, {});", key, val));
                 }
                 parts.push("m".to_string());
                 format!("{{ {} }}", parts.join(" "))
@@ -814,12 +824,10 @@ impl CodeGenerator {
             ExprKind::Index { target, index } => {
                 let t = self.emit_expr(target);
                 let i = self.emit_expr(index);
-                if matches!(target.ty, QwType::Dict(_)) && matches!(index.ty, QwType::Str | QwType::Int) {
-                    let key = if index.ty == QwType::Str {
-                        format!("({})", i)
-                    } else {
-                        format!("({}).to_string()", i)
-                    };
+                if matches!(target.ty, QwType::Dict(_))
+                    && matches!(index.ty, QwType::Str | QwType::Int | QwType::Float | QwType::Bool)
+                {
+                    let key = QwType::tagged_key_code(&i, &index.ty);
                     format!("({}).get(&{}).cloned().unwrap_or(QwValue::Null)", t, key)
                 } else if target.ty == QwType::Dyn || index.ty == QwType::Dyn {
                     format!("({}).index_get(&({}))", t, i)
@@ -838,7 +846,10 @@ impl CodeGenerator {
                         format!("({}).qw_f_{}.clone()", t, field)
                     }
                 } else {
-                    format!("({}).get({:?}).cloned().unwrap_or(QwValue::Null)", t, field)
+                    format!(
+                        "({}).get(&qw_key_of(&QwValue::Str({:?}.to_string()))).cloned().unwrap_or(QwValue::Null)",
+                        t, field
+                    )
                 }
             }
             ExprKind::Binary { left, op, right } => {
@@ -859,13 +870,25 @@ impl CodeGenerator {
                 let l = self.emit_expr_as(left, &unified);
                 let r = self.emit_expr_as(right, &unified);
 
+                // Integer arithmetic goes through checked helpers: a result that does
+                // not fit in a QW int is a catchable runtime error, never silent garbage.
+                // Float `/` and `%` check for a zero divisor instead of yielding inf/NaN.
+                let ints = unified == QwType::Int;
+                let floats = unified == QwType::Float;
                 match op {
+                    BinaryOp::Add if ints => format!("qw_int_add({}, {})", l, r),
+                    BinaryOp::Sub if ints => format!("qw_int_sub({}, {})", l, r),
+                    BinaryOp::Mul if ints => format!("qw_int_mul({}, {})", l, r),
                     BinaryOp::Add => format!("({} + {})", l, r),
                     BinaryOp::Sub => format!("({} - {})", l, r),
                     BinaryOp::Mul => format!("({} * {})", l, r),
-                    BinaryOp::Div => if unified == QwType::Int { format!("((({}) as f64) / (({}) as f64))", l, r) } else { format!("({} / {})", l, r) },
+                    BinaryOp::Div if ints => format!("qw_float_div(({}) as f64, ({}) as f64)", l, r),
+                    BinaryOp::Div if floats => format!("qw_float_div({}, {})", l, r),
+                    BinaryOp::Div => format!("({} / {})", l, r),
                     BinaryOp::IntDiv => format!("qw_div_i64({}, {})", l, r),
-                    BinaryOp::Rem => if unified == QwType::Int { format!("qw_rem_i64({}, {})", l, r) } else { format!("({} % {})", l, r) },
+                    BinaryOp::Rem if ints => format!("qw_rem_i64({}, {})", l, r),
+                    BinaryOp::Rem if floats => format!("qw_float_rem({}, {})", l, r),
+                    BinaryOp::Rem => format!("({} % {})", l, r),
                     BinaryOp::Eq => format!("({} == {})", l, r),
                     BinaryOp::Neq => format!("({} != {})", l, r),
                     BinaryOp::Lt => {
@@ -882,6 +905,9 @@ impl CodeGenerator {
                 }
             }
             ExprKind::Unary { op, right } => match op {
+                UnaryOp::Neg if matches!(expr.ty, QwType::Int) && matches!(right.ty, QwType::Int) => {
+                    format!("qw_int_neg({})", self.emit_expr(right))
+                }
                 UnaryOp::Neg => format!("(-({}))", self.emit_expr(right)),
                 UnaryOp::Not => format!("(!{})", self.emit_condition(right)),
             },
@@ -1165,7 +1191,12 @@ fn collect_idents_in_expr(expr: &Expr, out: &mut std::collections::BTreeSet<Stri
                 collect_idents_in_expr(i, out);
             }
         }
-        ExprKind::Dict(entries) | ExprKind::StructInit { fields: entries, .. } => {
+        ExprKind::Dict(entries) => {
+            for (_, _, v) in entries {
+                collect_idents_in_expr(v, out);
+            }
+        }
+        ExprKind::StructInit { fields: entries, .. } => {
             for (_, v) in entries {
                 collect_idents_in_expr(v, out);
             }

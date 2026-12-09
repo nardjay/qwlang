@@ -317,7 +317,21 @@ impl Parser {
                             Ok(QwType::Struct(name))
                         }
                     }
-                    other => Ok(QwType::Struct(other.to_string())),
+                    other => {
+                        // `Dict`, `List`, `String` look like built-in types but are spelled
+                        // lowercase; without this the user gets a confusing struct-name
+                        // mismatch later (e.g. "expected 'Dict', got 'dict'").
+                        if let Some(lower) = builtin_type_misspelling(other) {
+                            return Err(self.error(
+                                format!(
+                                    "Unknown type '{}'. Did you mean '{}'? Type names are lowercase.",
+                                    other, lower
+                                ),
+                                span,
+                            ));
+                        }
+                        Ok(QwType::Struct(other.to_string()))
+                    }
                 }
             }
             TokenKind::Fn => {
@@ -1074,18 +1088,18 @@ impl Parser {
                 if !matches!(self.peek_kind(), TokenKind::RBrace) {
                     loop {
                         self.skip_newlines();
-                        let key = match self.peek_kind().clone() {
+                        let (key, key_ty) = match self.peek_kind().clone() {
                             TokenKind::Ident(k) => {
                                 self.advance();
-                                k
+                                (k, QwType::Str)
                             }
                             TokenKind::Str(k) => {
                                 self.advance();
-                                k
+                                (k, QwType::Str)
                             }
                             TokenKind::Int(n) => {
                                 self.advance();
-                                n.to_string()
+                                (n.to_string(), QwType::Int)
                             }
                             _ => {
                                 return Err(self.error(
@@ -1096,7 +1110,7 @@ impl Parser {
                         };
                         self.expect(&TokenKind::Colon, "Expected ':' after dictionary key")?;
                         let val = self.parse_expr()?;
-                        entries.push((key, val));
+                        entries.push((key, key_ty, val));
                         self.skip_newlines();
                         if matches!(self.peek_kind(), TokenKind::Comma) {
                             self.advance();
@@ -1245,6 +1259,21 @@ impl Parser {
             span.line,
             span.column,
         )
+    }
+}
+
+/// Returns the lowercase built-in type name when `name` looks like a capitalised
+/// built-in (`Dict`, `List`, `String`, ...). Those otherwise silently become struct
+/// names and surface later as a confusing type mismatch.
+fn builtin_type_misspelling(name: &str) -> Option<&'static str> {
+    match name {
+        "Dict" | "DICT" => Some("dict"),
+        "List" | "LIST" | "Array" => Some("list"),
+        "String" | "STR" => Some("str"),
+        "Int" | "Integer" => Some("int"),
+        "Float" | "Decimal" => Some("float"),
+        "Bool" | "Boolean" => Some("bool"),
+        _ => None,
     }
 }
 

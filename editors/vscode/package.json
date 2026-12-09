@@ -142,7 +142,7 @@
                 "qw.strictByDefault": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Ask the language server for strict typing rules, and pass --strict to run/check/build commands."
+                    "description": "Keep strict typing (now the compiler default), and pass --relaxed to run/build/check commands when turned off."
                 },
                 "qw.hover": {
                     "type": "boolean",

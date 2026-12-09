@@ -22,8 +22,28 @@ var is_ok = true
 
 - `var` creates a variable. Change it later with `age = 13`.
 - `const` creates a value that cannot be reassigned: `const MAX = 100`. You may write the type:
-  `const MAX: int = 100` (in `--strict`, a mismatched type is an error).
+  `const MAX: int = 100` (a mismatched type is an error).
 - Whole numbers are `int`, decimals are `float`, text is `str`, and `true`/`false` are booleans.
+
+## 2b. Types are checked for you
+
+QW checks your types before the program runs, so a mistake is reported against your line of
+code instead of failing deep inside the compiler:
+
+```text
+var x = 1
+x = x + "a"        # Error: Strict mode violation: dynamic 'QwValue' fallback was triggered.
+```
+
+Containers can say what goes in them:
+
+```qw
+var names: list[str] = []
+var ages: dict[str, int] = {}
+```
+
+If you would rather let values change type freely, run with `--relaxed`; the check is on by
+default. It is always safe to leave it on: a program that passes it produces no surprises.
 
 ## 3. Put values inside text
 

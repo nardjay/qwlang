@@ -578,7 +578,10 @@ fn collect_bound_names_in_expr(expr: &Expr, out: &mut HashSet<String>) {
             }
         }
         ExprKind::List(items) => items.iter().for_each(|i| collect_bound_names_in_expr(i, out)),
-        ExprKind::Dict(entries) | ExprKind::StructInit { fields: entries, .. } => {
+        ExprKind::Dict(entries) => {
+            entries.iter().for_each(|(_, _, v)| collect_bound_names_in_expr(v, out))
+        }
+        ExprKind::StructInit { fields: entries, .. } => {
             entries.iter().for_each(|(_, v)| collect_bound_names_in_expr(v, out))
         }
         ExprKind::Index { target, index } | ExprKind::Binary { left: target, right: index, .. } => {
@@ -613,7 +616,12 @@ fn rewrite_expr(expr: &mut Expr, ns: &str) {
                 rewrite_expr(i, ns);
             }
         }
-        ExprKind::Dict(entries) | ExprKind::StructInit { fields: entries, .. } => {
+        ExprKind::Dict(entries) => {
+            for (_, _, v) in entries {
+                rewrite_expr(v, ns);
+            }
+        }
+        ExprKind::StructInit { fields: entries, .. } => {
             for (_, v) in entries {
                 rewrite_expr(v, ns);
             }
@@ -745,7 +753,10 @@ fn walk_expr(e: &mut Expr, fs: StmtFn, fe: ExprFn) {
             }
         }
         ExprKind::List(items) => items.iter_mut().for_each(|i| walk_expr(i, fs, fe)),
-        ExprKind::Dict(entries) | ExprKind::StructInit { fields: entries, .. } => {
+        ExprKind::Dict(entries) => {
+            entries.iter_mut().for_each(|(_, _, v)| walk_expr(v, fs, fe))
+        }
+        ExprKind::StructInit { fields: entries, .. } => {
             entries.iter_mut().for_each(|(_, v)| walk_expr(v, fs, fe))
         }
         ExprKind::Index { target, index } => {

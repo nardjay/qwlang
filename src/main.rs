@@ -21,11 +21,15 @@ fn main() {
         return;
     }
 
-    let strict = args.iter().any(|a| a == "--strict");
+    // Strict typing is the default: it is what keeps a QW type error from turning
+    // into a runtime surprise. `--relaxed` (alias `--no-strict`) opts out for code
+    // that deliberately leans on the dynamic QwValue fallback.
+    let relaxed = args.iter().any(|a| a == "--relaxed" || a == "--no-strict");
+    let strict = !relaxed;
     let positional: Vec<&str> = args
         .iter()
         .skip(1)
-        .filter(|a| *a != "--strict")
+        .filter(|a| !matches!(a.as_str(), "--strict" | "--relaxed" | "--no-strict"))
         .map(|s| s.as_str())
         .collect();
 
@@ -59,28 +63,28 @@ The last release that had it is tagged v4.4.0."
         }
         "run" => {
             if positional.len() < 2 {
-                eprintln!("Usage: qw run <file.qw> [--strict]");
+                eprintln!("Usage: qw run <file.qw> [--relaxed]");
                 process::exit(1);
             }
             cmd_run(positional[1], strict)
         }
         "build" => {
             if positional.len() < 2 {
-                eprintln!("Usage: qw build <file.qw> [--strict]");
+                eprintln!("Usage: qw build <file.qw> [--relaxed]");
                 process::exit(1);
             }
             cmd_build(positional[1], strict)
         }
         "check" => {
             if positional.len() < 2 {
-                eprintln!("Usage: qw check <file.qw> [--strict]");
+                eprintln!("Usage: qw check <file.qw> [--relaxed]");
                 process::exit(1);
             }
             cmd_check(positional[1], strict)
         }
         "emit" => {
             if positional.len() < 2 {
-                eprintln!("Usage: qw emit <file.qw> [--strict]");
+                eprintln!("Usage: qw emit <file.qw> [--relaxed]");
                 process::exit(1);
             }
             cmd_emit(positional[1], strict)
@@ -170,7 +174,7 @@ fn print_help() {
         "QW Programming Language v{}
 
 USAGE:
-    qw [COMMAND] [ARG] [--strict]
+    qw [COMMAND] [ARG] [--relaxed]
 
 COMMANDS:
     repl                   Start interactive QW REPL (default when no args)
@@ -187,7 +191,7 @@ COMMANDS:
     help                   Display this help message
 
 FLAGS:
-    --strict               Enforce 100% static typing (disallow dynamic QwValue fallback)
+    --relaxed, --no-strict   Allow the dynamic QwValue fallback (strict typing is the default)
 ",
         VERSION
     );
