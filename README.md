@@ -241,6 +241,7 @@ is shorthand for `d["name"]`.
 cargo test --test compiler_tests
 cargo test --lib lsp::tests
 node scripts/test-lsp-client.js           # LSP tests (set QW_EXE to the qw binary)
+node scripts/test-lsp-client.js path/to/extension   # test an installed copy instead
 ```
 
 ## License

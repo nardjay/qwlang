@@ -3,7 +3,9 @@
 const path = require('path');
 const Module = require('module');
 
-const EXT_DIR = process.argv[2] || path.join(process.env.USERPROFILE, '.vscode', 'extensions', 'qw.qw-language-1.1.0');
+// Test the extension source in this repo by default, so the test never pins a stale
+// installed build. Pass a directory as argv[2] to test an installed copy instead.
+const EXT_DIR = process.argv[2] || path.join(__dirname, '..', 'editors', 'vscode');
 
 // ---------- vscode API stub ----------
 const listeners = { open: [], close: [], change: [], editor: [] };
