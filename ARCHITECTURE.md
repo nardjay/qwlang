@@ -116,8 +116,8 @@ If an edit doesn't parse, the server keeps the last good symbol table so complet
 | --- | --- |
 | `editors/vscode/client/extension.js` | Spawns `qw lsp`, registers providers, status bar, commands |
 | `editors/vscode/syntaxes/qw.tmLanguage.json` | TextMate grammar |
-| `editors/vscode/package.json` | Extension manifest (version 1.1.0) |
-| `editors/qw-language-1.1.0.vsix` | Packaged extension |
+| `editors/vscode/package.json` | Extension manifest (version 1.2.0) |
+| `editors/qw-language-1.2.0.vsix` | Packaged extension |
 | `scripts/test-lsp-client.js` | Runs the extension client against the real `qw lsp` with a stubbed VS Code API |
 | `.vscode/tasks.json` | Workspace tasks and QW problem matcher |
 | `run-qw.bat` | Drag-and-drop / Explorer "Run with QW" target |

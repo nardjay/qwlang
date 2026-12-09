@@ -1,6 +1,6 @@
 # Known Issues
 
-Status as of QW v4.3.0 plus the unreleased changes in `CHANGELOG.md`. This file
+Status as of QW v4.4.0. This file
 tracks unresolved limitations and fixes whose regression tests have not yet been
 run successfully. Fully verified fixes are removed from this list.
 

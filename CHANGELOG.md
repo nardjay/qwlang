@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v4.4.0
 
 ### Added
 - **Shared Cargo dependency cache for `qw.toml` projects**: dependencies (Macroquad and friends)

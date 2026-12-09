@@ -6,7 +6,10 @@ use std::process::Command;
 use crate::compile_to_rust;
 
 pub fn run_repl() {
-    println!("QW v4.3.0 Interactive REPL — type :help for commands, :exit to quit");
+    println!(
+        "QW v{} Interactive REPL — type :help for commands, :exit to quit",
+        env!("CARGO_PKG_VERSION")
+    );
     let mut history_defs = String::new();
     let mut block_buf = String::new();
     let mut depth: usize = 0;

@@ -4,9 +4,9 @@ Snapshot of where QW stands. Update it when a milestone changes.
 
 ## Version
 
-- Compiler: **4.3.0** (`Cargo.toml`)
-- VS Code extension: **1.1.0** (`editors/vscode/`, packaged as `editors/qw-language-1.1.0.vsix`)
-- Unreleased changes are listed in `CHANGELOG.md` under `## Unreleased`.
+- Compiler: **4.4.0** (`Cargo.toml`; `qw version`, the generated-code header and the REPL banner all read `CARGO_PKG_VERSION`, so this cannot drift)
+- VS Code extension: **1.2.0** (`editors/vscode/`, packaged as `editors/qw-language-1.2.0.vsix`)
+- No unreleased changes: the working tree matches `## v4.4.0` in `CHANGELOG.md`.
 
 ## Health
 

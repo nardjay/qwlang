@@ -3,7 +3,7 @@
 QW is a small, Python-style language that compiles to Rust. You write `.qw` files; the compiler
 type-checks them, generates Rust, and calls `rustc` to produce a native program.
 
-> **Status: early, experimental (v4.3.0).** QW works for small programs and teaching, but it is
+> **Status: early, experimental (v4.4.0).** QW works for small programs and teaching, but it is
 > not production-ready. The known gaps are listed honestly below and in
 > [`KNOW_ISSUE.md`](KNOW_ISSUE.md).
 
@@ -171,10 +171,10 @@ See [`OS_ROADMAP.md`](OS_ROADMAP.md) and [`templates/kernel/README.md`](template
 
 ## Editor support (VS Code)
 
-The extension is in `editors/vscode/`. A packaged copy is `editors/qw-language-1.1.0.vsix`:
+The extension is in `editors/vscode/`. A packaged copy is `editors/qw-language-1.2.0.vsix`:
 
 ```sh
-code --install-extension editors/qw-language-1.1.0.vsix
+code --install-extension editors/qw-language-1.2.0.vsix
 ```
 
 Then run **Developer: Reload Window**. You get:
@@ -197,6 +197,7 @@ Explorer. The LSP has no go-to-definition, rename, or formatting yet.
 - [`cheat.md`](cheat.md) — beginner guide
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — pipeline, code layout, LSP
 - [`KNOW_ISSUE.md`](KNOW_ISSUE.md) — open bugs and workarounds
+- [`BUGS_AND_IMPROVEMENTS.md`](BUGS_AND_IMPROVEMENTS.md) — full findings log with a status table
 - [`PROJECT_STATE.md`](PROJECT_STATE.md) — current status and roadmap
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes
 - [`OS_ROADMAP.md`](OS_ROADMAP.md) — plan for bare-metal work

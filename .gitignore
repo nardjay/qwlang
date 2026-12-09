@@ -13,3 +13,7 @@
 # Editor / OS noise
 .DS_Store
 Thumbs.db
+
+# Scratch programs at the repo root (their builds land in .qw_build/)
+/guess.qw
+/learn.qw

@@ -11,7 +11,7 @@ use qw::lsp::run_lsp;
 use qw::repl::run_repl;
 use qw::{check_source, compile_to_rust, compile_to_rust_os};
 
-const VERSION: &str = "4.3.0";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const OS_TARGET: &str = "x86_64-unknown-none";
 const OS_LINKER_SCRIPT: &str = include_str!("../templates/kernel/linker.ld");
 
