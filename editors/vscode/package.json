@@ -4,7 +4,7 @@
     "description": "QW (.qw) language support: syntax highlighting, live diagnostics, hover types, completion and run/check/emit/build commands via `qw lsp`.",
     "version": "1.1.0",
     "publisher": "qw",
-    "license": "MIT",
+    "license": "UNLICENSED",
     "engines": {
         "vscode": "^1.75.0"
     },
