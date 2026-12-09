@@ -2,7 +2,7 @@
 name = "qw"
 version = "4.5.0"
 edition = "2021"
-description = "QW Programming Language v4.0.0 — Fast, strict, memory-safe systems & application language powered by Rust"
+description = "QW: a small Python-style language that compiles to Rust, with an optional strict static-typing mode"
 
 [[bin]]
 name = "qw"

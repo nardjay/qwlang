@@ -25,6 +25,34 @@ Hello, Ada!
 5
 ```
 
+## Why QW exists
+
+The short version: **Python you can trust, and native code you can read.** Three ideas drive the
+design, and you can see each one in the code rather than only in this file.
+
+- **Approachable beats clever.** Blocks end with `end`, `say` prints, and there is a real language
+  server with hover types, completion and diagnostics — because "the error came from `rustc`, in
+  Rust, after a full rebuild" is the wall that stops beginners. [`cheat.md`](cheat.md) is written
+  for someone who has not written a program before.
+- **Static typing is the lesson, and it is optional.** The same source is either dynamic (a
+  `QwValue` fallback) or fully static, and `--strict` tells you which and refuses the fallback. That
+  contrast is something Python cannot demonstrate and Rust makes mandatory, so you can feel what
+  types buy you instead of being told.
+- **Rust is the target, not a hidden VM.** `qw emit` prints the generated Rust, and
+  `.qw_build/<name>.rs` is kept on disk, so the translation of your loop or your struct is readable.
+  It also keeps the compiler small enough for one person to hold in their head: one crate, no
+  external dependencies, about 9,000 lines across 16 files for the whole pipeline.
+
+The scope is deliberately narrow: **a small program that does a real thing** — a calculator, a
+counter window, a to-do app, an echo server. That is what the builtins are for (GUI, HTTP, threads,
+files, `std.*`). It is not aiming at systems programming, package ecosystems, or production
+services, and the experimental bare-metal kernel mode was removed in 4.5.0 for exactly that reason.
+
+QW is a personal language project published under a restrictive licence (see
+[`LICENSE`](LICENSE)): the goal is the language and the toolchain, not adoption. If you want to use
+it in a course or copy from it, ask — and the honest status of the whole thing is in
+[`PROJECT_STATE.md`](PROJECT_STATE.md).
+
 ## How it works
 
 ```text
